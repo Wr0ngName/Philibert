@@ -27,7 +27,7 @@ import * as realFs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
 
-import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
+import { describe, it, expect, vi, beforeEach, afterEach, onTestFinished } from 'vitest';
 
 // Use vi.hoisted to ensure mocks are available before vi.mock is called
 const { mockQuery, mockGetSubagentMessages, mockSend, mockSafeStorage, mockDialog, mockStoreData, mockNotificationService } = vi.hoisted(() => {
@@ -3867,7 +3867,9 @@ describe('ClaudeCodeService', () => {
       });
 
       it('does not start a sandboxed discussion whose sandbox cannot run, and says what to install', async () => {
-        process.env.PATH = realFs.mkdtempSync(path.join(os.tmpdir(), 'philibert-no-tools-'));
+        const noTools = realFs.mkdtempSync(path.join(os.tmpdir(), 'philibert-no-tools-'));
+        onTestFinished(() => realFs.rmSync(noTools, { recursive: true, force: true }));
+        process.env.PATH = noTools;
 
         await service.sendMessage(TEST_CONV_ID, 'Hello', '/home/user', undefined, undefined, SANDBOXED);
 
