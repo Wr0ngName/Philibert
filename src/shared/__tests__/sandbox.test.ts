@@ -26,9 +26,9 @@ describe('cliSandboxSettings', () => {
 });
 
 describe('the sandbox lists', () => {
-  it('take host names, and subdomains with *.', () => {
-    expect(['example.com', 'registry.npmjs.org', '*.github.com', 'localhost'].every(isSandboxDomain)).toBe(true);
-    expect(['https://example.com', 'example.com/x', 'example.com:443', '*example.com', 'a..b', ''].some(isSandboxDomain)).toBe(false);
+  it('take host names, subdomains with *., and * alone for every host', () => {
+    expect(['example.com', 'registry.npmjs.org', '*.github.com', 'localhost', '*'].every(isSandboxDomain)).toBe(true);
+    expect(['https://example.com', 'example.com/x', 'example.com:443', '*example.com', 'a..b', '', '**', '*.'].some(isSandboxDomain)).toBe(false);
   });
 
   it('take absolute paths and paths from the home folder', () => {

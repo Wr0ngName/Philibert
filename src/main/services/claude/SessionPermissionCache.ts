@@ -20,7 +20,7 @@
 import type { PermissionMode, PermissionUpdate } from '@anthropic-ai/claude-agent-sdk';
 
 import { generateId, ID_PREFIXES } from '../../../shared/id';
-import { cliRuleString, entryInForce, normalizeSessionEntries, SHELL_TOOLS } from '../../../shared/session-permissions';
+import { cliRuleString, entryInForce, isAllNetworkRule, normalizeSessionEntries, SHELL_TOOLS } from '../../../shared/session-permissions';
 import type { SessionPermissionEntry } from '../../../shared/types';
 import logger from '../../utils/logger';
 
@@ -136,7 +136,9 @@ export class SessionPermissionCache {
 			toolName,
 			...(content ? { ruleContent: content } : {}),
 			...(sandboxed ? { sandboxed: true } : {}),
-			description: content
+			description: isAllNetworkRule({ toolName, ruleContent: content })
+				? 'Commands and web fetches reach any host, for this session'
+				: content
 				? `Allow ${toolName} (${content}) for this session`
 				: `Allow ${toolName} for this session`,
 			grantedAt: Date.now(),

@@ -92,9 +92,9 @@ describe('a shell command card', () => {
 
     await button(card, 'Allow Bash this session').trigger('click');
     expect(card.emitted('approve')).toBeUndefined();
-    expect(card.get('[data-testid="broad-shell-confirm"]').text()).toContain('anywhere on this computer');
+    expect(card.get('[data-testid="broad-grant-confirm"]').text()).toContain('anywhere on this computer');
 
-    await card.get('[data-testid="broad-shell-confirm-yes"]').trigger('click');
+    await card.get('[data-testid="broad-grant-confirm-yes"]').trigger('click');
     expect(card.emitted('approve')).toEqual([['act-1', true, 'session', undefined]]);
   });
 
@@ -103,10 +103,10 @@ describe('a shell command card', () => {
 
     await button(card, 'Allow Bash in project').trigger('click');
     expect(card.emitted('approve')).toBeUndefined();
-    expect(card.get('[data-testid="broad-shell-confirm"]').text()).toContain('every discussion of this project');
+    expect(card.get('[data-testid="broad-grant-confirm"]').text()).toContain('every discussion of this project');
 
     await button(card, 'Cancel').trigger('click');
-    expect(card.find('[data-testid="broad-shell-confirm"]').exists()).toBe(false);
+    expect(card.find('[data-testid="broad-grant-confirm"]').exists()).toBe(false);
     expect(card.emitted('approve')).toBeUndefined();
   });
 
@@ -125,24 +125,74 @@ describe('a shell command card', () => {
     document.dispatchEvent(new KeyboardEvent('keydown', { key: 's' }));
     await card.vm.$nextTick();
     expect(card.emitted('approve')).toBeUndefined();
-    expect(card.find('[data-testid="broad-shell-confirm"]').exists()).toBe(true);
+    expect(card.find('[data-testid="broad-grant-confirm"]').exists()).toBe(true);
 
     document.dispatchEvent(new KeyboardEvent('keydown', { key: 's' }));
     expect(card.emitted('approve')).toEqual([['act-1', true, 'session', undefined]]);
   });
 });
 
+const NETWORK_OPTIONS: PermissionScopeOption[] = [
+  { scope: 'session', label: 'Allow example.com this session', description: '' },
+  { scope: 'session', variant: 'all-network', label: 'Allow all network access this session', description: '' },
+  { scope: 'project', label: 'Allow example.com in project', description: '' },
+  { scope: 'project', variant: 'all-network', label: 'Allow all network access in project', description: '' },
+];
+
+function networkAction(): PendingAction {
+  return bashAction(undefined, {
+    toolName: 'SandboxNetworkAccess',
+    description: 'Network access: example.com',
+    networkHost: 'example.com',
+    type: 'generic-tool',
+    input: { host: 'example.com' },
+    details: { rawInput: { host: 'example.com' }, secondaryFields: [{ label: 'host', value: 'example.com' }], jsonFields: [] },
+    permissionInfo: { alwaysAllowLabel: 'Allow example.com in project', description: '', scope: 'project', scopeOptions: NETWORK_OPTIONS },
+  } as unknown as Partial<PendingAction>);
+}
+
 describe('a network ask from a sandboxed command', () => {
   it('names the host', () => {
-    const card = mountCard(bashAction(undefined, {
-      toolName: 'SandboxNetworkAccess',
-      description: 'Network access: example.com',
-      networkHost: 'example.com',
-      type: 'generic-tool',
-      input: { host: 'example.com' },
-      details: { rawInput: { host: 'example.com' }, secondaryFields: [{ label: 'host', value: 'example.com' }], jsonFields: [] },
-    } as unknown as Partial<PendingAction>));
+    const card = mountCard(networkAction());
 
     expect(card.get('[data-testid="network-host-banner"]').text()).toContain('example.com');
+  });
+
+  it('allows the host at one click', async () => {
+    const card = mountCard(networkAction());
+
+    await button(card, 'Allow example.com this session').trigger('click');
+
+    expect(card.emitted('approve')).toEqual([['act-1', true, 'session', undefined]]);
+  });
+
+  it('asks again before allowing every host, and allows it on the second click', async () => {
+    const card = mountCard(networkAction());
+
+    await button(card, 'Allow all network access this session').trigger('click');
+    expect(card.emitted('approve')).toBeUndefined();
+    expect(card.get('[data-testid="broad-grant-confirm"]').text()).toContain('any site on the internet');
+
+    await card.get('[data-testid="broad-grant-confirm-yes"]').trigger('click');
+    expect(card.emitted('approve')).toEqual([['act-1', true, 'session', 'all-network']]);
+  });
+
+  it('says allowing every host for the project is saved for its other discussions', async () => {
+    const card = mountCard(networkAction());
+
+    await button(card, 'Allow all network access in project').trigger('click');
+
+    expect(card.get('[data-testid="broad-grant-confirm"]').text()).toContain('every discussion of this project');
+    expect(card.emitted('approve')).toBeUndefined();
+  });
+
+  it('allows the host, not every host, from the keyboard', async () => {
+    const card = mountCard(networkAction());
+    (card.element as HTMLElement).focus();
+
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 's' }));
+    await card.vm.$nextTick();
+
+    expect(card.emitted('approve')).toEqual([['act-1', true, 'session', undefined]]);
   });
 });

@@ -14,7 +14,7 @@
 import { ipcMain } from 'electron';
 
 import { isEffortLevel } from '../../shared/effort';
-import { IPC_CHANNELS, ActionResponse, AskUserQuestionResponse, PermissionOptionVariant, PermissionScope, RewindScope, IMAGE_MEDIA_TYPES, type DiscussionSettings, type MessageImage } from '../../shared/types';
+import { IPC_CHANNELS, ActionResponse, AskUserQuestionResponse, PERMISSION_OPTION_VARIANTS, PermissionOptionVariant, PermissionScope, RewindScope, IMAGE_MEDIA_TYPES, type DiscussionSettings, type MessageImage } from '../../shared/types';
 import { IpcError, ValidationError, AppError, ERROR_CODES } from '../errors';
 import ClaudeCodeService from '../services/ClaudeCodeService';
 import { validateString, validateObject, validateBoolean, formatErrorMessage, ensureService } from '../utils/ipc-helpers';
@@ -163,7 +163,7 @@ export function setupClaudeIPC(claudeService: ClaudeCodeService): void {
           validateString(chosenScope, 'chosenScope');
         }
 
-        if (chosenVariant !== undefined && chosenVariant !== 'narrow') {
+        if (chosenVariant !== undefined && !(PERMISSION_OPTION_VARIANTS as readonly unknown[]).includes(chosenVariant)) {
           throw new Error(`Invalid chosenVariant: ${String(chosenVariant)}`);
         }
 

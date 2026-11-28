@@ -366,6 +366,8 @@ describe('Claude IPC handlers', () => {
         'project',
         'narrow'
       );
+      await handler({}, TEST_CONV_ID, 'action_123', undefined, true, 'session', 'all-network');
+      expect(mockClaudeService.approveAction).toHaveBeenLastCalledWith(TEST_CONV_ID, 'action_123', undefined, true, 'session', 'all-network');
       await expect(handler({}, TEST_CONV_ID, 'action_123', undefined, true, 'project', 'everything')).rejects.toThrow(IpcError);
     });
 

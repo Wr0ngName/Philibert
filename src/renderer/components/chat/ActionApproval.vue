@@ -47,7 +47,8 @@ const broadestScopeOption = computed(() => {
 });
 
 /**
- * What allowing a shell tool whole at this scope lets through, when it is
+ * What a broad grant lets through, for its second click: every host
+ * (allNetworkGrant), or a shell tool whole, at this scope, when it is
  * more than the sandbox keeps in: a grant for this session in a discussion
  * running unsandboxed, or one saved for the project or everywhere — those
  * outlive this discussion's sandbox, and apply as well to discussions that
@@ -55,7 +56,8 @@ const broadestScopeOption = computed(() => {
  * (this command), a session grant inside the sandbox, or a tool that is not
  * a shell.
  */
-function broadShellGrant(option: PermissionScopeOption): string | null {
+function broadGrant(option: PermissionScopeOption): string | null {
+  if (option.variant === 'all-network') return allNetworkGrant(option);
   const shell = props.action.shell;
   if (!shell || option.variant) return null;
   const tool = props.action.toolName;
@@ -68,12 +70,24 @@ function broadShellGrant(option: PermissionScopeOption): string | null {
   return `This lets Claude run any ${tool} command ${where} without asking — saved, not only for this discussion. In a discussion running unsandboxed, that means anything your account can do, anywhere on this computer.`;
 }
 
+/**
+ * What allowing every host lets through, on a sandboxed command's network
+ * ask: commands and web fetches reaching any site, unasked — for this
+ * discussion, or saved for every discussion of the project.
+ */
+function allNetworkGrant(option: PermissionScopeOption): string {
+  const where = option.scope === 'session'
+    ? 'in this discussion, for this session'
+    : 'in every discussion of this project — saved, not only for this discussion';
+  return `This lets commands and web fetches reach any site on the internet without asking, ${where}. Files stay as sandboxed as before.`;
+}
+
 /** The option waiting for a second click, with what it lets through. */
 const confirming = ref<{ option: PermissionScopeOption; warning: string } | null>(null);
 
-/** Allow at an option's scope; one that grants a shell broadly asks to be confirmed first (broadShellGrant). */
+/** Allow at an option's scope; one that grants broadly — a whole shell, every host — asks to be confirmed first (broadGrant). */
 function choose(option: PermissionScopeOption): void {
-  const warning = broadShellGrant(option);
+  const warning = broadGrant(option);
   if (warning && confirming.value?.option !== option) {
     confirming.value = { option, warning };
     return;
@@ -372,7 +386,8 @@ const shortcutHint = computed(() => {
       data-testid="network-host-banner"
     >
       A sandboxed command wants to connect to <span class="font-mono">{{ action.networkHost }}</span>.
-      Allowing it for the session or project lets this discussion's commands, and web fetches, reach that host.
+      Allowing it for the session or project lets this discussion's commands, and web fetches, reach that host;
+      allowing all network access lets them reach any host.
     </div>
 
     <!-- Permission context (why this was triggered) -->
@@ -525,7 +540,7 @@ const shortcutHint = computed(() => {
       v-if="confirming"
       class="rounded-lg p-2.5 mb-2 text-xs border bg-red-50 dark:bg-red-900/20 border-red-200 dark:border-red-800 text-red-800 dark:text-red-300"
       role="alert"
-      data-testid="broad-shell-confirm"
+      data-testid="broad-grant-confirm"
     >
       <div>{{ confirming.warning }}</div>
       <div class="flex gap-2 justify-end mt-2">
@@ -539,7 +554,7 @@ const shortcutHint = computed(() => {
         <Button
           variant="danger"
           size="sm"
-          data-testid="broad-shell-confirm-yes"
+          data-testid="broad-grant-confirm-yes"
           @click="choose(confirming.option)"
         >
           {{ confirming.option.label }}

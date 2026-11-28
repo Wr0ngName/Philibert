@@ -862,7 +862,7 @@ function cancel() {
                   placeholder="registry.npmjs.org&#10;*.github.com"
                 />
                 <div class="text-xs text-surface-500 dark:text-surface-400 mt-1">
-                  One a line: a host name, or <code>*.</code> and a domain for its subdomains.
+                  One a line: a host name, <code>*.</code> and a domain for its subdomains, or <code>*</code> alone for every host.
                 </div>
                 <div
                   v-if="invalidSandboxDomains.length > 0"

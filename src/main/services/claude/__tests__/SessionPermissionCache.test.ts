@@ -52,6 +52,12 @@ describe('SessionPermissionCache', () => {
       expect(entry.grantedAt).toEqual(expect.any(Number));
     });
 
+    it('says what the rule opening every host does', () => {
+      cache.addPermissions('c1', [sessionRule('WebFetch', 'domain:*')]);
+
+      expect(cache.getPermissions('c1')[0].description).toBe('Commands and web fetches reach any host, for this session');
+    });
+
     it('keeps cliArg rules as session rules', () => {
       cache.addPermissions('c1', [sessionRule('WebSearch', undefined, 'cliArg')]);
       expect(cache.getPermissions('c1')).toMatchObject([{ kind: 'rule', toolName: 'WebSearch' }]);

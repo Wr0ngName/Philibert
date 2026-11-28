@@ -70,4 +70,9 @@ describe('sessionEntryTitle', () => {
     expect(sessionEntryTitle({ id: 'c', kind: 'mode', mode: 'acceptEdits', description: '', grantedAt: 0 })).toBe('Mode: acceptEdits');
     expect(sessionEntryTitle({ id: 'd', kind: 'directory', directory: '/a', description: '', grantedAt: 0 })).toBe('Directory: /a');
   });
+
+  it('names the rule opening every host as what it does', () => {
+    expect(sessionEntryTitle({ id: 'e', kind: 'rule', toolName: 'WebFetch', ruleContent: 'domain:*', description: '', grantedAt: 0 })).toBe('All network access');
+    expect(sessionEntryTitle({ id: 'f', kind: 'rule', toolName: 'WebFetch', ruleContent: 'domain:example.com', description: '', grantedAt: 0 })).toBe('WebFetch (domain:example.com)');
+  });
 });

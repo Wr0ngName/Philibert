@@ -3986,7 +3986,7 @@ describe('ClaudeCodeService', () => {
         await sent;
       });
 
-      it('grants a host asked for by a sandboxed command as its WebFetch domain rule, nothing broader', async () => {
+      it('grants a host asked for by a sandboxed command as its WebFetch domain rule, every host only when chosen', async () => {
         const { iterator, release, captured } = heldSession();
         const sent = service.sendMessage(TEST_CONV_ID, 'Hello', '/home/user', undefined, undefined, SANDBOXED);
         await tick();
@@ -4000,12 +4000,57 @@ describe('ClaudeCodeService', () => {
         expect(action.description).toBe('Network access: example.com');
         expect(action.networkHost).toBe('example.com');
         expect(action.permissionInfo.scopeOptions.map((o: { scope: string; variant?: string }) => [o.scope, o.variant ?? null]))
-          .toEqual([['session', null], ['project', null]]);
+          .toEqual([['session', null], ['session', 'all-network'], ['project', null], ['project', 'all-network']]);
+        expect(action.permissionInfo.scopeOptions.map((o: { label: string }) => o.label)).toEqual([
+          'Allow example.com this session', 'Allow all network access this session',
+          'Allow example.com in project', 'Allow all network access in project',
+        ]);
 
         await service.approveAction(TEST_CONV_ID, action.id, undefined, true, 'session');
         expect(iterator.applyFlagSettings).toHaveBeenLastCalledWith({ permissions: { allow: ['WebFetch(domain:example.com)'] } });
         expect((await asked as { updatedPermissions?: unknown }).updatedPermissions).toBeUndefined();
         expect(service.getSessionPermissions(TEST_CONV_ID).map((e) => e.kind === 'rule' && e.toolName)).toEqual(['WebFetch']);
+        release();
+        await sent;
+      });
+
+      it('grants every host for the session as a rule the CLI matches, and revoking it takes it back', async () => {
+        const { iterator, release, captured } = heldSession();
+        const sent = service.sendMessage(TEST_CONV_ID, 'Hello', '/home/user', undefined, undefined, SANDBOXED);
+        await tick();
+
+        const asked = captured.canUseTool!('SandboxNetworkAccess', { host: 'example.com' }, { signal: signal() });
+        await new Promise((resolve) => setImmediate(resolve));
+        const [action] = toolUses();
+
+        await service.approveAction(TEST_CONV_ID, action.id, undefined, true, 'session', 'all-network');
+        expect(iterator.applyFlagSettings).toHaveBeenLastCalledWith({ permissions: { allow: ['WebFetch(domain:*)'] } });
+        expect((await asked as { updatedPermissions?: unknown }).updatedPermissions).toBeUndefined();
+        const [grant] = service.getSessionPermissions(TEST_CONV_ID);
+        expect(grant).toMatchObject({ kind: 'rule', toolName: 'WebFetch', ruleContent: 'domain:*' });
+        expect(grant.sandboxed).toBeUndefined();
+
+        await service.revokeSessionPermission(TEST_CONV_ID, grant.id);
+        expect(iterator.applyFlagSettings).toHaveBeenLastCalledWith({ permissions: { allow: [] } });
+        release();
+        await sent;
+      });
+
+      it('saves every host for the project as the rule, given back for the CLI to write, and in force for the session at once', async () => {
+        const { iterator, release, captured } = heldSession();
+        const sent = service.sendMessage(TEST_CONV_ID, 'Hello', '/home/user', undefined, undefined, SANDBOXED);
+        await tick();
+
+        const asked = captured.canUseTool!('SandboxNetworkAccess', { host: 'example.com' }, { signal: signal() });
+        await new Promise((resolve) => setImmediate(resolve));
+        const [action] = toolUses();
+
+        await service.approveAction(TEST_CONV_ID, action.id, undefined, true, 'project', 'all-network');
+        expect((await asked as { updatedPermissions?: unknown }).updatedPermissions).toEqual([
+          { type: 'addRules', rules: [{ toolName: 'WebFetch', ruleContent: 'domain:*' }], behavior: 'allow', destination: 'localSettings' },
+        ]);
+        // A project choice includes the session's, as every project choice does.
+        expect(iterator.applyFlagSettings).toHaveBeenLastCalledWith({ permissions: { allow: ['WebFetch(domain:*)'] } });
         release();
         await sent;
       });

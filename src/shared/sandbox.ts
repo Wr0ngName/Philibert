@@ -45,9 +45,11 @@ export function defaultSandboxPreferences(platform: string): SandboxPreferences 
 
 /**
  * A host as the sandbox's network allow list takes it: a name, optionally
- * starting with `*.` for its subdomains. No scheme, path or port.
+ * starting with `*.` for its subdomains, or `*` alone for every host
+ * (ALL_HOSTS). No scheme, path or port.
  */
 export function isSandboxDomain(value: string): boolean {
+  if (value === ALL_HOSTS) return true;
   return /^(\*\.)?([a-z0-9]([a-z0-9-]*[a-z0-9])?\.)*[a-z0-9]([a-z0-9-]*[a-z0-9])?$/i.test(value) && value.length <= 253;
 }
 
@@ -119,3 +121,15 @@ export const SANDBOX_NETWORK_TOOL = 'SandboxNetworkAccess';
 export function networkRuleContent(host: string): string {
   return `domain:${host}`;
 }
+
+/**
+ * Every host, as the sandbox's allow list takes it (P20: `allowedDomains:
+ * ['*']` let commands reach any host unasked).
+ */
+export const ALL_HOSTS = '*';
+
+/**
+ * The rule that opens every host — to sandboxed commands (P21, live, and
+ * revoking it asks again) and to WebFetch (P22; without it, WebFetch asked).
+ */
+export const ALL_NETWORK_RULE_CONTENT = networkRuleContent(ALL_HOSTS);

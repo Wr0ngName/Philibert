@@ -17,7 +17,7 @@ import {
   type AskUserQuestionResultPayload,
 } from '../../../shared/ask-user-question';
 import { generateId, ID_PREFIXES } from '../../../shared/id';
-import { networkRuleContent, SANDBOX_NETWORK_TOOL } from '../../../shared/sandbox';
+import { ALL_NETWORK_RULE_CONTENT, networkRuleContent, SANDBOX_NETWORK_TOOL } from '../../../shared/sandbox';
 import { SHELL_TOOLS } from '../../../shared/session-permissions';
 import {
   PendingAction,
@@ -56,19 +56,46 @@ export function comparablePath(path: string): string {
 }
 
 /**
- * What a network ask from a sandboxed command can grant: the host, for the
- * session or the project, as the WebFetch domain rule the CLI suggests for
- * it and opens the host for (P14) — the session's kept by Philibert and
- * given to the CLI as its other session rules are. Nothing broader: neither
- * a rule for the asking tool (P15) nor for WebFetch as a whole (P16) opens
- * any host, so a "the whole tool" option would grant nothing it says.
+ * What a network ask from a sandboxed command can grant, for the session or
+ * the project: the host, as the WebFetch domain rule the CLI suggests for it
+ * and opens the host for (P14), or every host (ALL_NETWORK_RULE_CONTENT) —
+ * the session's kept by Philibert and given to the CLI as its other session
+ * rules are. Not "the whole tool": neither a rule for the asking tool (P15)
+ * nor for WebFetch as a whole (P16) opens any host.
  */
-function networkHostSuggestions(host: string): PermissionUpdate[] {
-  const rules = [{ toolName: 'WebFetch', ruleContent: networkRuleContent(host) }];
+function networkSuggestions(ruleContent: string): PermissionUpdate[] {
+  const rules = [{ toolName: 'WebFetch', ruleContent }];
   return [
     { type: 'addRules', rules, behavior: 'allow', destination: 'session' },
     { type: 'addRules', rules, behavior: 'allow', destination: 'localSettings' },
   ];
+}
+
+/**
+ * A network ask's options, host first: `s` and `p` allow the host asked
+ * for, and every host is its own option (`all-network`), confirmed on the
+ * card before it is granted.
+ */
+function networkPermissionInfo(host: string): PermissionSuggestionInfo {
+  const where = { session: 'for this session', project: 'in every discussion of this project' } as const;
+  const scopeOptions: PermissionScopeOption[] = (['session', 'project'] as const).flatMap((scope) => {
+    const at = scope === 'session' ? 'this session' : 'in project';
+    return [
+      { scope, label: `Allow ${host} ${at}`, description: `Let commands and web fetches reach ${host} ${where[scope]}` },
+      {
+        scope,
+        variant: 'all-network' as const,
+        label: `Allow all network access ${at}`,
+        description: `Let commands and web fetches reach any host ${where[scope]}`,
+      },
+    ];
+  });
+  return {
+    alwaysAllowLabel: `Allow ${host} in project`,
+    description: scopeOptions.map((o) => o.description).join('; '),
+    scope: 'project',
+    scopeOptions,
+  };
 }
 
 /** Prefix used by Claude Code for user messages that answer an AskUserQuestion */
@@ -275,14 +302,16 @@ export class PermissionManager {
       const offered = onceOnly
         ? undefined
         : networkHost
-          ? { suggestions: networkHostSuggestions(networkHost) }
+          ? { suggestions: networkSuggestions(networkRuleContent(networkHost)) }
           : this.withProjectScopeSuggestions(toolName, options.suggestions);
       const suggestions = offered?.suggestions;
       const narrowProject = offered?.narrowProject;
       const narrowSession = offered?.narrowSession;
-      const permissionInfo = offered
-        ? this.describePermissionSuggestions(toolName, offered.suggestions, input, offered.narrowProject, offered.narrowSession)
-        : undefined;
+      const permissionInfo = !offered
+        ? undefined
+        : networkHost
+          ? networkPermissionInfo(networkHost)
+          : this.describePermissionSuggestions(toolName, offered.suggestions, input, offered.narrowProject, offered.narrowSession);
       const permissionContext: PermissionContext | undefined =
         (options.blockedPath || options.decisionReason)
           ? {
@@ -1146,7 +1175,7 @@ export class PermissionManager {
         const sessionRuleForTool = granted.some((u) => isSessionAllowRule(u)
           && u.rules.some((r) => r.toolName === pending.toolName));
         // Not for a network ask: a rule for SandboxNetworkAccess opens no host
-        // (P15); its options grant the host's WebFetch rule (networkHostSuggestions).
+        // (P15); its options grant a WebFetch domain rule (networkSuggestions).
         if (response.chosenScope === 'session' && response.chosenVariant !== 'narrow' && !sessionRuleForTool
           && pending.toolName !== SANDBOX_NETWORK_TOOL) {
           this.sessionPermissionCache.addRule(this.conversationId, pending.toolName, undefined, { sandboxed });
@@ -1197,6 +1226,9 @@ export class PermissionManager {
    * choice includes from the session, the session's alone.
    */
   private grantedUpdates(pending: PendingPermission, response: ActionResponse): PermissionUpdate[] {
+    if (response.chosenVariant === 'all-network' && pending.toolName === SANDBOX_NETWORK_TOOL && response.chosenScope) {
+      return this.filterSuggestionsByScope(networkSuggestions(ALL_NETWORK_RULE_CONTENT), response.chosenScope);
+    }
     if (response.chosenVariant === 'narrow') {
       if (response.chosenScope === 'project' && pending.narrowProject) {
         return [...this.filterSuggestionsByScope(pending.suggestions ?? [], 'session'), ...pending.narrowProject];

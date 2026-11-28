@@ -531,10 +531,13 @@ export type PermissionScope = 'session' | 'project' | 'global';
  * Each option maps to a set of SDK PermissionUpdate suggestions for that scope.
  */
 /**
- * Which of a scope's options: the whole tool (default, absent), or `narrow`
- * — only what the CLI itself suggested, e.g. this exact command.
+ * Which of a scope's options: the whole tool (default, absent), `narrow` —
+ * only what the CLI itself suggested, e.g. this exact command — or, on a
+ * sandboxed command's network ask, `all-network`: every host, where the
+ * scope's default option is the host asked for (ALL_NETWORK_RULE_CONTENT).
  */
-export type PermissionOptionVariant = 'narrow';
+export const PERMISSION_OPTION_VARIANTS = ['narrow', 'all-network'] as const;
+export type PermissionOptionVariant = typeof PERMISSION_OPTION_VARIANTS[number];
 
 export interface PermissionScopeOption {
   /** The scope this option applies to */

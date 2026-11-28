@@ -7,6 +7,7 @@
  * rules in its flag-settings layer, written in the CLI's own rule syntax.
  */
 
+import { ALL_NETWORK_RULE_CONTENT } from './sandbox';
 import type { SessionPermissionEntry } from './types';
 
 /** The tools whose input is a command line, which the CLI writes rules for one command at a time. */
@@ -89,10 +90,16 @@ export function entryInForce(entry: SessionPermissionEntry, sandboxed: boolean):
   return !entry.sandboxed || sandboxed;
 }
 
+/** Whether a rule is the one opening every host (ALL_NETWORK_RULE_CONTENT). */
+export function isAllNetworkRule(rule: { toolName: string; ruleContent?: string }): boolean {
+  return rule.toolName === 'WebFetch' && rule.ruleContent === ALL_NETWORK_RULE_CONTENT;
+}
+
 /** What the permissions list names an entry by. */
 export function sessionEntryTitle(entry: SessionPermissionEntry): string {
   switch (entry.kind) {
     case 'rule':
+      if (isAllNetworkRule(entry)) return 'All network access';
       return entry.ruleContent ? `${entry.toolName} (${entry.ruleContent})` : entry.toolName;
     case 'mode':
       return `Mode: ${entry.mode}`;
