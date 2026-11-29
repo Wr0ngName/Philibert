@@ -94,6 +94,7 @@ async function sendToBackground(run: string, script: { main: ToolCall; agent?: T
 
   let started: Run['started'] | undefined;
   let asked: Promise<boolean[]> | undefined;
+  let answers: boolean[] | undefined;
   const patches: Record<string, unknown>[] = [];
   try {
     for await (const message of conversation) {
@@ -108,15 +109,21 @@ async function sendToBackground(run: string, script: { main: ToolCall; agent?: T
       if (message.type === 'system' && message.subtype === 'task_updated' && message.task_id === started?.task_id) {
         patches.push(message.patch as Record<string, unknown>);
       }
-      // The turn goes on without waiting for the task: its end is Claude's reply.
-      if (message.type === 'result') break;
+      // The turn goes on without waiting for the task: its end is Claude's
+      // reply. Its answers first: leaving the loop closes the query, which
+      // rejects any still on their way ("Query closed before response
+      // received") — on CLI 2.1.332 the reply can come before them.
+      if (message.type === 'result') {
+        answers = await asked;
+        break;
+      }
     }
   } finally {
     close();
     conversation.close();
   }
-  if (!started || !asked) throw new Error(`The CLI started no task for ${target}`);
-  return { started, answers: await asked, patches };
+  if (!started || !answers) throw new Error(`The CLI started no task for ${target}`);
+  return { started, answers, patches };
 }
 
 describe.each([
