@@ -12,9 +12,9 @@ import * as path from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 import {
+  WINDOWS_SANDBOX_NOT_OFFERED_NOTICE,
   WINDOWS_SANDBOX_NOT_SET_UP_NOTICE,
   missingSandboxTools,
-  sandboxBlocker,
   sandboxUnavailableNotice,
 } from '../sandboxDependencies';
 
@@ -83,31 +83,54 @@ describe('sandboxUnavailableNotice', () => {
 });
 
 describe('sandboxBlocker', () => {
-  /** A stand-in CLI whose `sandbox status` says the Windows setup is done or not. */
-  function windowsSetUp(installed: boolean): void {
+  /** The module afresh: what it learns of the Windows setup is per app run. */
+  const fresh = async () => {
+    vi.resetModules();
+    return import('../sandboxDependencies');
+  };
+
+  /** A stand-in CLI whose `sandbox status` says the Windows setup is done or not, and offered or not. */
+  function windowsSetUp(installed: boolean, available = true): void {
     cli.path = path.join(dir, 'claude.exe');
-    const line = JSON.stringify({ statusVersion: 3, installed, policyLocked: false, reasons: [] });
+    const line = JSON.stringify({ statusVersion: 3, available, installed, policyLocked: false, reasons: [] });
     fs.writeFileSync(cli.path, `#!/bin/sh\nprintf '%s\\n' '${line}'\n`, { mode: 0o755 });
   }
 
   it('on Linux, says which tools are missing', async () => {
-    expect(await sandboxBlocker('linux', '')).toBe(sandboxUnavailableNotice(['bwrap', 'socat']));
+    expect(await (await fresh()).sandboxBlocker('linux', '')).toBe(sandboxUnavailableNotice(['bwrap', 'socat']));
     install('bwrap');
     install('socat');
-    expect(await sandboxBlocker('linux', dir)).toBeNull();
+    expect(await (await fresh()).sandboxBlocker('linux', dir)).toBeNull();
   });
 
   it('on Windows, says where to set it up until it is', async () => {
     windowsSetUp(false);
-    expect(await sandboxBlocker('win32', '')).toBe(WINDOWS_SANDBOX_NOT_SET_UP_NOTICE);
+    expect(await (await fresh()).sandboxBlocker('win32', '')).toBe(WINDOWS_SANDBOX_NOT_SET_UP_NOTICE);
     expect(WINDOWS_SANDBOX_NOT_SET_UP_NOTICE).toContain('Set it up from this discussion\'s permissions menu (the shield) or in Settings, Discussions tab');
 
     windowsSetUp(true);
-    expect(await sandboxBlocker('win32', '')).toBeNull();
+    expect(await (await fresh()).sandboxBlocker('win32', '')).toBeNull();
+  });
+
+  it('on Windows where Claude Code does not offer the sandbox, says so and to turn it off, offering no setup', async () => {
+    windowsSetUp(false, false);
+
+    expect(await (await fresh()).sandboxBlocker('win32', '')).toBe(WINDOWS_SANDBOX_NOT_OFFERED_NOTICE);
+    expect(WINDOWS_SANDBOX_NOT_OFFERED_NOTICE).toContain('does not offer its sandbox on this computer');
+    expect(WINDOWS_SANDBOX_NOT_OFFERED_NOTICE).not.toContain('Set it up');
   });
 
   it('holds nothing back on macOS', async () => {
     windowsSetUp(false);
-    expect(await sandboxBlocker('darwin', '')).toBeNull();
+    expect(await (await fresh()).sandboxBlocker('darwin', '')).toBeNull();
+  });
+
+  it('lets a new discussion start sandboxed everywhere but on Windows where Claude Code does not offer it', async () => {
+    windowsSetUp(false, false);
+    expect(await (await fresh()).sandboxOffered('win32')).toBe(false);
+    expect(await (await fresh()).sandboxOffered('linux')).toBe(true);
+
+    windowsSetUp(false, true);
+    expect(await (await fresh()).sandboxOffered('win32')).toBe(true);
   });
 });

@@ -87,8 +87,8 @@ describe('the shell sandbox in Settings', () => {
 });
 
 describe('the Windows sandbox setup in Settings', () => {
-  const NOT_SET_UP = { installed: false, policyLocked: false, reasons: ['Sandbox user not provisioned'] };
-  const SET_UP = { installed: true, policyLocked: false, reasons: [] };
+  const NOT_SET_UP = { available: true, installed: false, policyLocked: false, reasons: ['Sandbox user not provisioned'] };
+  const SET_UP = { available: true, installed: true, policyLocked: false, reasons: [] };
 
   function onWindows(sandbox: Record<string, unknown>) {
     return fakeElectron({ config: configApi, sandbox }, 'win32').sandbox as Record<string, ReturnType<typeof vi.fn>>;
@@ -157,8 +157,21 @@ describe('the Windows sandbox setup in Settings', () => {
     );
   });
 
+  it('says Claude Code does not offer its sandbox here, in its words too, and offers no setup that cannot work', async () => {
+    onWindows({ windowsStatus: vi.fn().mockResolvedValue({
+      available: false, installed: false, policyLocked: false, reasons: ['The Windows sandbox is not enabled on this build.'],
+    }) });
+    wrapper = mountSettings();
+    await flushPromises();
+
+    expect(state(wrapper)).toContain('Claude Code does not offer its sandbox on this computer: on Windows it is still experimental');
+    expect(state(wrapper)).toContain('New discussions start unsandboxed until it is');
+    expect(wrapper.get('[data-testid="windows-sandbox-reasons"]').text()).toBe('Claude Code says: The Windows sandbox is not enabled on this build.');
+    expect(wrapper.find('[data-testid="windows-sandbox-install"]').exists()).toBe(false);
+  });
+
   it('offers no setup when an administrator manages it', async () => {
-    onWindows({ windowsStatus: vi.fn().mockResolvedValue({ installed: false, policyLocked: true, reasons: [] }) });
+    onWindows({ windowsStatus: vi.fn().mockResolvedValue({ available: true, installed: false, policyLocked: true, reasons: [] }) });
     wrapper = mountSettings();
     await flushPromises();
 
@@ -167,7 +180,7 @@ describe('the Windows sandbox setup in Settings', () => {
   });
 
   it('offers the setup when it cannot tell whether it is set up', async () => {
-    onWindows({ windowsStatus: vi.fn().mockResolvedValue({ installed: null, policyLocked: false, reasons: [] }) });
+    onWindows({ windowsStatus: vi.fn().mockResolvedValue({ available: null, installed: null, policyLocked: false, reasons: [] }) });
     wrapper = mountSettings();
     await flushPromises();
 

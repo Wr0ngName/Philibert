@@ -22,6 +22,7 @@ import type {
 } from '@shared/types';
 
 import { getInMemoryMessages } from '../composables/useClaudeChat';
+import { useWindowsSandbox } from '../composables/useWindowsSandbox';
 import { CONSTANTS } from '../constants/app';
 import { generateId, ID_PREFIXES } from '../utils/id';
 import { logger } from '../utils/logger';
@@ -74,7 +75,8 @@ export const useConversationsStore = defineStore('conversations', () => {
       model: settings.selectedModel,
       effortLevel: settings.effortLevel,
       thinkingMode: settings.thinkingMode,
-      sandboxed: settings.sandbox.enabledByDefault,
+      // Not where Claude Code does not offer its sandbox: see useWindowsSandbox.
+      sandboxed: settings.sandbox.enabledByDefault && useWindowsSandbox().offered(),
     };
   }
 

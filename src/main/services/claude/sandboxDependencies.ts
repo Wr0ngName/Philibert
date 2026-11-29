@@ -10,14 +10,15 @@
  * to the CLI's proxy — the two tools the CLI 2.1.280 names when they are
  * missing ("install missing tools (e.g. apt install bubblewrap socat)").
  * macOS: Seatbelt, part of the system. Windows: a separate user and network
- * filters, set up once — Settings does it (windowsSandbox); until then the
- * discussion says where.
+ * filters, set up once — the app does it (windowsSandbox); until then the
+ * discussion says where. Where Claude Code does not offer it on Windows (an
+ * experimental feature, off by default), the discussion says that instead.
  */
 
 import fs from 'node:fs';
 import path from 'node:path';
 
-import { windowsSandboxReady } from './windowsSandbox';
+import { windowsSandboxState } from './windowsSandbox';
 
 const LINUX_TOOLS = ['bwrap', 'socat'] as const;
 
@@ -53,6 +54,12 @@ export const WINDOWS_SANDBOX_NOT_SET_UP_NOTICE = 'This discussion runs shell com
   + 'Settings, Discussions tab — Windows asks once for administrator permission — or turn the sandbox off for this '
   + 'discussion in the same menu: its commands then run unrestricted.';
 
+/** What a sandboxed discussion says on Windows where Claude Code does not offer its sandbox. */
+export const WINDOWS_SANDBOX_NOT_OFFERED_NOTICE = 'This discussion runs shell commands in a sandbox, and Claude Code '
+  + 'does not offer its sandbox on this computer: on Windows it is still experimental, and not turned on here. '
+  + 'Turn the sandbox off for this discussion in its permissions menu (the shield) to go on — its commands then '
+  + 'run unrestricted, each still asked for unless you allow it.';
+
 /**
  * Why a sandboxed discussion cannot start on this platform, in the app's
  * words, or null when nothing known holds it back.
@@ -60,6 +67,18 @@ export const WINDOWS_SANDBOX_NOT_SET_UP_NOTICE = 'This discussion runs shell com
 export async function sandboxBlocker(platform: NodeJS.Platform, pathValue: string): Promise<string | null> {
   const missing = missingSandboxTools(platform, pathValue);
   if (missing.length > 0) return sandboxUnavailableNotice(missing);
-  if (platform === 'win32' && !(await windowsSandboxReady())) return WINDOWS_SANDBOX_NOT_SET_UP_NOTICE;
+  if (platform !== 'win32') return null;
+  const state = await windowsSandboxState();
+  if (state === 'not-offered') return WINDOWS_SANDBOX_NOT_OFFERED_NOTICE;
+  if (state === 'not-set-up') return WINDOWS_SANDBOX_NOT_SET_UP_NOTICE;
   return null;
+}
+
+/**
+ * Whether a new discussion can start sandboxed here: everywhere but on
+ * Windows where Claude Code does not offer its sandbox — there it starts
+ * unsandboxed, as the app says, rather than unable to run a command.
+ */
+export async function sandboxOffered(platform: NodeJS.Platform): Promise<boolean> {
+  return platform !== 'win32' || (await windowsSandboxState()) !== 'not-offered';
 }

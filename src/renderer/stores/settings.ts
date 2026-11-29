@@ -11,6 +11,7 @@ import type { AppConfig, AutoArchiveDays, CompletionNotifications, EffortLevel, 
 import { DEFAULT_CONFIG } from '@shared/types';
 
 import { useEventCleanup } from '../composables/useEventCleanup';
+import { useWindowsSandbox } from '../composables/useWindowsSandbox';
 import { logger } from '../utils/logger';
 
 export const useSettingsStore = defineStore('settings', () => {
@@ -292,6 +293,9 @@ export const useSettingsStore = defineStore('settings', () => {
 
   // Initialize
   function initialize(): void {
+    // Whether Claude Code offers its sandbox here, read once at start: new
+    // discussions on Windows start sandboxed only if it does.
+    if (window.electron.platform === 'win32') void useWindowsSandbox().refresh();
     loadConfig().then(() => {
       applyTheme(config.value.theme);
       applyFontSize(config.value.fontSize);

@@ -70,7 +70,7 @@ describe('windowsSandboxStatus', () => {
     standIn({ status: [statusLine({ installed: false, policyLocked: false, reasons: ['Sandbox user not provisioned'] }), 0] });
     const { windowsSandboxStatus } = await load();
 
-    expect(await windowsSandboxStatus()).toEqual({ installed: false, policyLocked: false, reasons: ['Sandbox user not provisioned'] });
+    expect(await windowsSandboxStatus()).toEqual({ available: true, installed: false, policyLocked: false, reasons: ['Sandbox user not provisioned'] });
     expect(calls()).toEqual(['sandbox status']);
   });
 
@@ -78,16 +78,16 @@ describe('windowsSandboxStatus', () => {
     standIn({ status: [statusLine({ installed: false, policyLocked: true, reasons: [] }), 0] });
     const { windowsSandboxStatus } = await load();
 
-    expect(await windowsSandboxStatus()).toEqual({ installed: false, policyLocked: true, reasons: [] });
+    expect(await windowsSandboxStatus()).toEqual({ available: true, installed: false, policyLocked: true, reasons: [] });
   });
 
   it('cannot tell when the CLI prints no status, or is not there', async () => {
     standIn({ status: ['error: unknown command sandbox', 1] });
     const { windowsSandboxStatus } = await load();
-    expect(await windowsSandboxStatus()).toEqual({ installed: null, policyLocked: false, reasons: [] });
+    expect(await windowsSandboxStatus()).toEqual({ available: null, installed: null, policyLocked: false, reasons: [] });
 
     cli.path = null;
-    expect(await windowsSandboxStatus()).toEqual({ installed: null, policyLocked: false, reasons: [] });
+    expect(await windowsSandboxStatus()).toEqual({ available: null, installed: null, policyLocked: false, reasons: [] });
   });
 
   it('gets the real CLI\'s answer on this platform, where there is no Windows setup', async () => {
@@ -95,6 +95,7 @@ describe('windowsSandboxStatus', () => {
     const { windowsSandboxStatus } = await load();
 
     expect(await windowsSandboxStatus()).toEqual({
+      available: false,
       installed: false,
       policyLocked: false,
       reasons: ['Windows sandbox install is only available on native Windows.'],
@@ -138,35 +139,41 @@ describe('installWindowsSandbox', () => {
   }, 30_000);
 });
 
-describe('windowsSandboxReady', () => {
-  it('holds a discussion back only when the CLI says it is not set up', async () => {
-    standIn({ status: [statusLine({ installed: false, policyLocked: false, reasons: [] }), 0] });
-    const { windowsSandboxReady } = await load();
-    expect(await windowsSandboxReady()).toBe(false);
+describe('windowsSandboxState', () => {
+  const NOT_SET_UP = statusLine({ installed: false, policyLocked: false, reasons: ['Sandbox user not provisioned'] });
+
+  it('tells a sandbox not set up from one Claude Code does not offer, as on Windows without its experimental flag', async () => {
+    standIn({ status: [NOT_SET_UP, 0] });
+    const { windowsSandboxState } = await load();
+    expect(await windowsSandboxState()).toBe('not-set-up');
+
+    // What CLI 2.1.280 prints on Windows with the flag off.
+    standIn({ status: [statusLine({ available: false, installed: false, policyLocked: false, reasons: ['The Windows sandbox is not enabled on this build.'] }), 0] });
+    expect(await windowsSandboxState()).toBe('not-offered');
 
     standIn({ status: ['not json', 1] });
-    expect(await windowsSandboxReady()).toBe(true);
+    expect(await windowsSandboxState()).toBe('unknown');
   });
 
   it('asks again while it is not set up, so a setup done meanwhile counts at once', async () => {
-    standIn({ status: [statusLine({ installed: false, policyLocked: false, reasons: [] }), 0] });
-    const { windowsSandboxReady } = await load();
-    expect(await windowsSandboxReady()).toBe(false);
+    standIn({ status: [NOT_SET_UP, 0] });
+    const { windowsSandboxState } = await load();
+    expect(await windowsSandboxState()).toBe('not-set-up');
 
     standIn({ status: [statusLine({ installed: true, policyLocked: false, reasons: [] }), 0] });
-    expect(await windowsSandboxReady()).toBe(true);
+    expect(await windowsSandboxState()).toBe('ready');
     expect(calls()).toEqual(['sandbox status', 'sandbox status']);
   });
 
   it('asks no more once it is set up, by the install or found so', async () => {
     standIn({
-      status: [statusLine({ installed: false, policyLocked: false, reasons: [] }), 0],
+      status: [NOT_SET_UP, 0],
       install: [JSON.stringify({ status: 'ok', message: 'done' }), 0],
     });
-    const { installWindowsSandbox, windowsSandboxReady } = await load();
+    const { installWindowsSandbox, windowsSandboxState } = await load();
     await installWindowsSandbox();
 
-    expect(await windowsSandboxReady()).toBe(true);
+    expect(await windowsSandboxState()).toBe('ready');
     expect(calls()).toEqual(['sandbox install']);
   });
 });

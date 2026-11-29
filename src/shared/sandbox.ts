@@ -41,10 +41,20 @@ export function defaultSandboxPreferences(): SandboxPreferences {
  * 2.1.280). `installed` is null when the report could not be read.
  */
 export interface WindowsSandboxStatus {
+  /**
+   * Whether Claude Code offers its sandbox on this computer at all. In CLI
+   * 2.1.280 (and 2.1.332) the Windows sandbox is experimental: behind a
+   * feature flag of Anthropic's (`tengu_nankeen_kestrel`), off by default,
+   * without which Claude Code reports the platform unsupported and will not
+   * install it ("The Windows sandbox is not enabled on this build"). An
+   * administrator's policy can turn it off too. null when the report could
+   * not be read.
+   */
+  available: boolean | null;
   installed: boolean | null;
   /** Set up by an administrator's policy: the app cannot set it up. */
   policyLocked: boolean;
-  /** What is missing, in Claude Code's words, when it is not set up. */
+  /** Why it is not offered or not set up, in Claude Code's words. */
   reasons: string[];
 }
 

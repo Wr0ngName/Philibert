@@ -68,13 +68,14 @@ function runSandboxCommand(subcommand: 'status' | 'install', timeoutMs: number):
   });
 }
 
-/** Whether the Windows sandbox is set up, as `claude sandbox status` says. */
+/** Whether the Windows sandbox is offered and set up, as `claude sandbox status` says. */
 export async function windowsSandboxStatus(): Promise<WindowsSandboxStatus> {
   const report = await runSandboxCommand('status', STATUS_TIMEOUT_MS);
   if (!report || typeof report.installed !== 'boolean') {
-    return { installed: null, policyLocked: false, reasons: [] };
+    return { available: null, installed: null, policyLocked: false, reasons: [] };
   }
   return {
+    available: typeof report.available === 'boolean' ? report.available : null,
     installed: report.installed,
     policyLocked: report.policyLocked === true,
     reasons: Array.isArray(report.reasons) ? report.reasons.filter((r): r is string => typeof r === 'string') : [],
@@ -108,13 +109,24 @@ export async function installWindowsSandbox(): Promise<WindowsSandboxInstallResu
 let setUp = false;
 
 /**
- * Whether a sandboxed discussion can start as far as the Windows setup goes:
- * false only when Claude Code says it is not set up. A status that cannot be
- * read does not hold a discussion back — the CLI then says what is wrong.
+ * Where the Windows sandbox stands for a discussion about to start:
+ * - `ready`: set up;
+ * - `not-set-up`: offered, its one-time setup not done;
+ * - `not-offered`: Claude Code does not offer it on this computer (see
+ *   WindowsSandboxStatus.available);
+ * - `unknown`: the status could not be read — a discussion is not held back
+ *   for it, the CLI then says what is wrong.
  */
-export async function windowsSandboxReady(): Promise<boolean> {
-  if (setUp) return true;
-  const { installed } = await windowsSandboxStatus();
-  if (installed === true) setUp = true;
-  return installed !== false;
+export type WindowsSandboxState = 'ready' | 'not-set-up' | 'not-offered' | 'unknown';
+
+export async function windowsSandboxState(): Promise<WindowsSandboxState> {
+  if (setUp) return 'ready';
+  const { available, installed } = await windowsSandboxStatus();
+  if (installed === true) {
+    setUp = true;
+    return 'ready';
+  }
+  if (available === false) return 'not-offered';
+  if (installed === false) return 'not-set-up';
+  return 'unknown';
 }

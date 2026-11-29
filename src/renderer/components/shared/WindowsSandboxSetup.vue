@@ -49,6 +49,23 @@ onMounted(refresh);
     >
       Set up on this computer.
     </p>
+    <template v-else-if="status.available === false">
+      <p
+        class="text-xs text-amber-700 dark:text-amber-300"
+        data-testid="windows-sandbox-state"
+      >
+        {{ compact
+          ? 'Claude Code does not offer its sandbox on this computer, so this discussion cannot run commands while it is sandboxed: turn the switch off to go on.'
+          : 'Claude Code does not offer its sandbox on this computer: on Windows it is still experimental, and not turned on here. New discussions start unsandboxed until it is — each shell command is still asked for unless you allow it.' }}
+      </p>
+      <p
+        v-if="status.reasons.length > 0"
+        class="text-xs text-surface-500 dark:text-surface-400"
+        data-testid="windows-sandbox-reasons"
+      >
+        Claude Code says: {{ status.reasons.join(' ') }}
+      </p>
+    </template>
     <p
       v-else-if="status.policyLocked"
       class="text-xs text-amber-700 dark:text-amber-300"

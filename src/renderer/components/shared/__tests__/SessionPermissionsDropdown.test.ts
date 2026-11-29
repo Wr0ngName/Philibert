@@ -15,7 +15,7 @@ vi.mock('../../../utils/logger', () => ({
   logger: { debug: vi.fn(), info: vi.fn(), warn: vi.fn(), error: vi.fn() },
 }));
 
-import { resetWindowsSandboxState } from '../../../composables/useWindowsSandbox';
+import { resetWindowsSandboxState, useWindowsSandbox } from '../../../composables/useWindowsSandbox';
 import { useChatStore } from '../../../stores/chat';
 import { useConversationsStore } from '../../../stores/conversations';
 import { useSettingsStore } from '../../../stores/settings';
@@ -218,9 +218,9 @@ describe('SessionPermissionsDropdown sandbox', () => {
 
   describe('on Windows', () => {
     /** On Windows, with the sandbox's setup as `windowsStatus` says; the sandbox API faked. */
-    function onWindows(installed: boolean | null) {
+    function onWindows(installed: boolean | null, available: boolean | null = true) {
       const sandbox = {
-        windowsStatus: vi.fn().mockResolvedValue({ installed, policyLocked: false, reasons: [] }),
+        windowsStatus: vi.fn().mockResolvedValue({ available, installed, policyLocked: false, reasons: [] }),
         installWindows: vi.fn().mockResolvedValue({ status: 'ok', message: '' }),
       };
       Object.assign(window.electron, { platform: 'win32', sandbox });
@@ -236,11 +236,31 @@ describe('SessionPermissionsDropdown sandbox', () => {
       const wrapper = await mountOpen();
 
       expect(setup(wrapper).text()).toContain('Not set up on this computer yet: a sandboxed discussion cannot start until it is.');
-      sandbox.windowsStatus.mockResolvedValue({ installed: true, policyLocked: false, reasons: [] });
+      sandbox.windowsStatus.mockResolvedValue({ available: true, installed: true, policyLocked: false, reasons: [] });
       await wrapper.get('[data-testid="windows-sandbox-install"]').trigger('click');
       await flushPromises();
 
       expect(sandbox.installWindows).toHaveBeenCalledTimes(1);
+      expect(setup(wrapper).exists()).toBe(false);
+    });
+
+    it('says to turn the switch off for a discussion left sandboxed where Claude Code does not offer its sandbox, with no setup to try', async () => {
+      onWindows(false, false);
+      // Sandboxed before it was known not to be offered (as by 0.32.5-rc.5).
+      await useConversationsStore().setCurrentSettings({ sandboxed: true });
+      const wrapper = await mountOpen();
+
+      expect(setup(wrapper).text()).toContain('this discussion cannot run commands while it is sandboxed: turn the switch off to go on');
+      expect(wrapper.find('[data-testid="windows-sandbox-install"]').exists()).toBe(false);
+    });
+
+    it('shows a new discussion out of the sandbox where Claude Code does not offer it, with nothing to set up', async () => {
+      onWindows(false, false);
+      // Read at app start, before any discussion is opened.
+      await useWindowsSandbox().refresh();
+      const wrapper = await mountOpen();
+
+      expect(wrapper.get('[data-testid="sandbox-toggle"]').attributes('aria-checked')).toBe('false');
       expect(setup(wrapper).exists()).toBe(false);
     });
 

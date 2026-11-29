@@ -24,7 +24,7 @@ async function refresh(): Promise<void> {
     status.value = await window.electron.sandbox.windowsStatus();
   } catch (err) {
     logger.error('Failed to read the Windows sandbox status', { error: err });
-    status.value = { installed: null, policyLocked: false, reasons: [] };
+    status.value = { available: null, installed: null, policyLocked: false, reasons: [] };
   }
 }
 
@@ -50,6 +50,16 @@ export function resetWindowsSandboxState(): void {
   result.value = null;
 }
 
+/**
+ * Whether a new discussion can start sandboxed: everywhere but on Windows
+ * where Claude Code does not offer its sandbox (WindowsSandboxStatus.available).
+ * Until the status is read, it is taken as offered: a discussion started in
+ * that moment is held back and says why, it does not run unsandboxed.
+ */
+function offered(): boolean {
+  return window.electron.platform !== 'win32' || status.value?.available !== false;
+}
+
 export function useWindowsSandbox() {
-  return { status, installing, result, refresh, install };
+  return { status, installing, result, offered, refresh, install };
 }

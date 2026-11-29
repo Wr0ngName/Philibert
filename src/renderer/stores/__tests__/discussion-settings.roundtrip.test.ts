@@ -34,6 +34,7 @@ import { setupConversationIPC } from '../../../main/ipc/conversations';
 import { ConversationService } from '../../../main/services/ConversationService';
 import '../../../preload/preload';
 import ChatWindow from '../../components/chat/ChatWindow.vue';
+import { resetWindowsSandboxState, useWindowsSandbox } from '../../composables/useWindowsSandbox';
 import { useConversationsStore } from '../conversations';
 import { useSettingsStore } from '../settings';
 
@@ -230,5 +231,36 @@ describe("a discussion's sandbox", () => {
     const id = await turn('hello');
 
     expect(sends).toEqual([[id, 'hello', expect.objectContaining({ sandboxed: false })]]);
+  });
+
+  describe('on Windows', () => {
+    /** On Windows, Claude Code's `sandbox status` answering through the real IPC as given. */
+    async function onWindows(available: boolean): Promise<void> {
+      Object.assign(window.electron, { platform: 'win32' });
+      mainHandlers.set('sandbox:windows-status', () => ({ available, installed: false, policyLocked: false, reasons: [] }));
+      await useWindowsSandbox().refresh();
+    }
+
+    afterEach(() => {
+      Object.assign(window.electron, { platform: process.platform });
+      resetWindowsSandboxState();
+    });
+
+    it('starts a new discussion unsandboxed where Claude Code does not offer its sandbox, the default left as set', async () => {
+      await onWindows(false);
+      store.createNewConversation();
+      const id = await turn('hello');
+
+      expect(sends).toEqual([[id, 'hello', expect.objectContaining({ sandboxed: false })]]);
+      expect(settings.sandbox.enabledByDefault).toBe(true);
+    });
+
+    it('starts it sandboxed where Claude Code offers its sandbox, set up or not', async () => {
+      await onWindows(true);
+      store.createNewConversation();
+      const id = await turn('hello');
+
+      expect(sends).toEqual([[id, 'hello', expect.objectContaining({ sandboxed: true })]]);
+    });
   });
 });
