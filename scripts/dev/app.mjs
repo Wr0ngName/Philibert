@@ -191,7 +191,11 @@ async function evaluate(webSocketUrl, expression) {
       method: 'Runtime.evaluate',
       params: { expression, awaitPromise: true, returnByValue: true, replMode: true },
     }));
-    const reply = await new Promise((r) => socket.addEventListener('message', (e) => r(JSON.parse(e.data))));
+    // Closed before replying: the window went away (closed, or reloaded).
+    const reply = await new Promise((resolveReply, reject) => {
+      socket.addEventListener('message', (e) => resolveReply(JSON.parse(e.data)));
+      socket.addEventListener('close', () => reject(new Error('the connection closed before the reply: did the expression close or reload the window?')));
+    });
     if (reply.error) throw new Error(reply.error.message);
     if (reply.result.exceptionDetails) {
       throw new Error(reply.result.exceptionDetails.exception?.description ?? reply.result.exceptionDetails.text);
@@ -241,6 +245,13 @@ async function main([command, ...args]) {
 
 try {
   console.log(await main(process.argv.slice(2)));
+  // Each command is done once its answer is printed. Waiting for the event
+  // loop to empty is not enough: after the first message of a freshly
+  // started app, the window's DevTools server leaves the socket's close
+  // handshake unanswered (CLOSING, readyState 2, for good), and that socket
+  // alone kept `page` running after it had printed. `start` has detached and
+  // unref'd what it launched.
+  process.exit(0);
 } catch (error) {
   console.error(`app: ${error.message}`);
   process.exit(1);
