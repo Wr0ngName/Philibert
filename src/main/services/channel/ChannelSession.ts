@@ -28,6 +28,7 @@ import { stripAnsi } from '../../utils/ansi';
 import logger from '../../utils/logger';
 import { getChannelSessionsDir, WindowsPaths } from '../../utils/resourcePaths';
 import { globalConfigFile } from '../claude/claude-files';
+import { FILE_WRITE_TOOLS_MATCHER } from '../claude/file-protection';
 import { cliSystemPromptArgs, describeSystemPrompt } from '../claude/system-prompt-options';
 import { findSessionTranscript } from '../claude/transcript-files';
 
@@ -137,6 +138,18 @@ export type ChannelSessionPermissionCallback = (
 
 export type ChannelSessionIdCallback = (conversationId: string, sessionId: string) => void;
 
+/**
+ * The folders Claude may change in a channel session (claude/allowedFolders):
+ * those given to Claude Code besides its own (`--add-dir`), and all of them
+ * as the file system has them, for the file protection hook, run as
+ * `hookScript` (channel/file-protection-hook).
+ */
+export interface ChannelFolders {
+  additional: string[];
+  allowed: string[];
+  hookScript: string;
+}
+
 export interface ChannelSessionOptions {
   conversationId: string;
   workingDirectory: string;
@@ -157,6 +170,8 @@ export interface ChannelSessionOptions {
   systemPrompt: SystemPromptChoice;
   /** The CLI's `sandbox` settings the session runs under (cliSandboxSettings). */
   sandbox: Record<string, unknown>;
+  /** The folders Claude may change: see ChannelFolders. */
+  folders: ChannelFolders;
   resumeSessionId?: string;
   onFatalError?: ChannelSessionErrorCallback;
   onPtyError?: ChannelSessionErrorCallback;
@@ -177,6 +192,7 @@ export class ChannelSession {
   private effortLevel: EffortLevel | null;
   private readonly systemPrompt: SystemPromptChoice;
   readonly sandbox: Record<string, unknown>;
+  readonly folders: ChannelFolders;
   private onFatalError?: ChannelSessionErrorCallback;
   private onPtyError?: ChannelSessionErrorCallback;
   private onPermissionRequest?: ChannelSessionPermissionCallback;
@@ -205,6 +221,7 @@ export class ChannelSession {
     this.effortLevel = options.effortLevel;
     this.systemPrompt = options.systemPrompt;
     this.sandbox = options.sandbox;
+    this.folders = options.folders;
     this.resumeSessionId = options.resumeSessionId || null;
     this.onFatalError = options.onFatalError;
     this.onPtyError = options.onPtyError;
@@ -281,12 +298,23 @@ export class ChannelSession {
       args.push(...systemPromptArgs);
     }
 
-    // The sandbox, in the flag-settings layer (--settings): above the user's
-    // own settings, as the SDK's `sandbox` option is. Not in the
-    // settings.local.json above, which a user's own sandbox settings outrank.
-    const sandboxSettingsPath = path.join(this.sessionDir, 'sandbox-settings.json');
-    fs.writeFileSync(sandboxSettingsPath, JSON.stringify({ sandbox: this.sandbox }, null, 2) + '\n');
-    args.push('--settings', sandboxSettingsPath);
+    // The sandbox and the file protection, in the flag-settings layer
+    // (--settings): above the user's own settings, as the SDK's `sandbox`
+    // option is. Not in the settings.local.json above, which a user's own
+    // settings outrank.
+    const startSettingsPath = path.join(this.sessionDir, 'start-settings.json');
+    fs.writeFileSync(startSettingsPath, JSON.stringify({
+      sandbox: this.sandbox,
+      hooks: {
+        PreToolUse: [{
+          matcher: FILE_WRITE_TOOLS_MATCHER,
+          hooks: [{ type: 'command', command: `"${this.nodeCommand()}" "${this.folders.hookScript}"` }],
+        }],
+      },
+    }, null, 2) + '\n');
+    args.push('--settings', startSettingsPath);
+    // The folders Claude may change besides its own: see ChannelFolders.
+    for (const folder of this.folders.additional) args.push('--add-dir', folder);
 
     if (this.resumeSessionId) {
       args.push('--resume', this.resumeSessionId);
@@ -296,6 +324,8 @@ export class ChannelSession {
       ...process.env as Record<string, string>,
       ...this.authEnv,
       TERM: 'xterm-256color',
+      // Read by the file protection hook Claude Code runs: see ChannelFolders.
+      PHILIBERT_ALLOWED_FOLDERS: JSON.stringify(this.folders.allowed),
     };
 
     // Prevent Claude Code from auto-opening a browser
@@ -774,11 +804,7 @@ export class ChannelSession {
 
   private setupMcpJson(): void {
     const mcpJsonPath = path.join(this.sessionDir, '.mcp.json');
-    let nodeCmd = 'node';
-    if (process.platform === 'win32') {
-      const bundled = WindowsPaths.getBundledNodeExe();
-      nodeCmd = fs.existsSync(bundled) ? bundled : 'node.exe';
-    }
+    const nodeCmd = this.nodeCommand();
 
     const newConfig = {
       mcpServers: {
@@ -822,6 +848,13 @@ export class ChannelSession {
       channelServerScript: this.channelServerScript,
       bridgeUrl: this.bridgeUrl,
     });
+  }
+
+  /** The Node.js the channel server and the file protection hook run on: Windows' bundled one when it has it. */
+  private nodeCommand(): string {
+    if (process.platform !== 'win32') return 'node';
+    const bundled = WindowsPaths.getBundledNodeExe();
+    return fs.existsSync(bundled) ? bundled : 'node.exe';
   }
 
   private startSessionIdPolling(): void {

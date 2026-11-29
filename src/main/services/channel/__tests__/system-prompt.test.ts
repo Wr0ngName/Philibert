@@ -79,6 +79,8 @@ afterEach(async () => {
 });
 
 /** The CLI's arguments for a session started with the choice. */
+const FOLDERS = { additional: ['/srv/cache', '/home/user/notes'], allowed: ['/work', '/srv/cache', '/home/user/notes'], hookScript: '/res/file-protection-hook.cjs' };
+
 async function startWith(
   systemPrompt: SystemPromptChoice,
   sandbox: Record<string, unknown> = cliSandboxSettings(false, defaultSandboxPreferences()),
@@ -97,6 +99,7 @@ async function startWith(
     effortLevel: null,
     systemPrompt,
     sandbox,
+    folders: FOLDERS,
   });
   await session.start();
   expect(spawnPty).toHaveBeenCalledTimes(1);
@@ -107,13 +110,19 @@ const promptFile = () => path.join(sessions.root, CONVERSATION, 'system-prompt.m
 const INSTRUCTIONS = '"Answer in French" and\nkeep it short.';
 
 describe('a channel session starts the CLI', () => {
-  it('under the discussion\'s sandbox, given in the flag-settings layer', async () => {
+  /** The protection hook, as the flag-settings layer gives it: see file-protection-hook. */
+  const PROTECTION = {
+    PreToolUse: [{ matcher: 'Write|Edit|NotebookEdit', hooks: [{ type: 'command', command: `"node" "${FOLDERS.hookScript}"` }] }],
+  };
+
+  it('under the discussion\'s sandbox and the file protection, given in the flag-settings layer', async () => {
     const sandbox = cliSandboxSettings(true, { enabledByDefault: true, allowedDomains: ['example.com'], allowWrite: ['/srv/cache'] });
     const args = await startWith({ claudeCodePrompt: true, instructions: '' }, sandbox);
 
     const settingsFile = args[args.indexOf('--settings') + 1];
-    expect(settingsFile).toBe(path.join(sessions.root, CONVERSATION, 'sandbox-settings.json'));
+    expect(settingsFile).toBe(path.join(sessions.root, CONVERSATION, 'start-settings.json'));
     expect(JSON.parse(fs.readFileSync(settingsFile, 'utf-8'))).toEqual({
+      hooks: PROTECTION,
       sandbox: {
         enabled: true,
         failIfUnavailable: true,
@@ -129,7 +138,15 @@ describe('a channel session starts the CLI', () => {
     const args = await startWith({ claudeCodePrompt: true, instructions: '' });
 
     const settingsFile = args[args.indexOf('--settings') + 1];
-    expect(JSON.parse(fs.readFileSync(settingsFile, 'utf-8'))).toEqual({ sandbox: { enabled: false } });
+    expect(JSON.parse(fs.readFileSync(settingsFile, 'utf-8'))).toEqual({ sandbox: { enabled: false }, hooks: PROTECTION });
+  });
+
+  it('with the folders Claude may change besides its own, and all of them for the protection hook', async () => {
+    const args = await startWith({ claudeCodePrompt: true, instructions: '' });
+
+    expect(args.flatMap((arg, i) => (arg === '--add-dir' ? [args[i + 1]] : []))).toEqual(FOLDERS.additional);
+    const env = (spawnPty.mock.calls[0] as unknown as [string, string[], { env: Record<string, string> }])[2].env;
+    expect(JSON.parse(env.PHILIBERT_ALLOWED_FOLDERS)).toEqual(FOLDERS.allowed);
   });
 
   it("on its own prompt, with no flag, when it is Claude Code's and there are no instructions", async () => {

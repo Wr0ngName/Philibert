@@ -105,8 +105,10 @@ import { resultEndsOurTurn, resolveResultError } from './claude/SDKMessageHandle
 import type { HandledToolResult, ModelReportSource, ModelSubstitutionEvent, SubagentActivity } from './claude/SDKMessageHandler';
 import { SessionSchedules } from './claude/SessionSchedules';
 import { AgentTranscripts } from './claude/agent-transcripts';
+import { additionalFolders, fileProtectionHook, type FolderSources } from './claude/allowedFolders';
 import { observeCanUseToolRequests, type CanUseToolRequest } from './claude/can-use-tool-requests';
 import { claudeAiConnectorAuthPage, readGlobalToolStatuses } from './claude/connectors';
+import { FILE_WRITE_TOOLS_MATCHER } from './claude/file-protection';
 import { resumePointBefore } from './claude/rewind-point';
 import { sandboxBlocker, sandboxUsable } from './claude/sandboxDependencies';
 import { describeSystemPrompt, sdkSystemPrompt, systemPromptFor } from './claude/system-prompt-options';
@@ -330,12 +332,13 @@ interface SessionInstance {
    */
   sandboxed: boolean;
   /**
-   * The sandbox settings the CLI was started with (cliSandboxSettings), as
-   * JSON: a discussion whose sandbox, allowed hosts or writable folders
-   * differ by its next message is started again on them, resuming — a
-   * running sandbox is not changed in place.
+   * The sandbox settings the CLI was started with (cliSandboxSettings) and
+   * the folders it was given besides its own (additionalFolders), as JSON:
+   * a discussion whose sandbox, allowed hosts or folders differ by its next
+   * message is started again on them, resuming — neither is changed in a
+   * running session.
    */
-  sandboxKey: string;
+  startKey: string;
   /**
    * A session grant was taken back that the CLI cannot drop from a running
    * session — a directory: the session is started again, resuming, before
@@ -746,6 +749,39 @@ export class ClaudeCodeService {
     );
   }
 
+  /**
+   * Where the folders Claude may change in a discussion come from (see
+   * allowedFolders): its folder, the lists in Settings and the project's,
+   * and the folders added to its session that are in force sandboxed or not.
+   */
+  private async folderSources(conversationId: string, workingDirectory: string, sandboxed: boolean): Promise<FolderSources> {
+    return {
+      workingDirectory,
+      listed: await this.listedFolders(workingDirectory),
+      added: this.sessionPermissionCache.directories(conversationId, sandboxed),
+    };
+  }
+
+  /** The folders listed in Settings and in the project's settings, as typed. */
+  private async listedFolders(workingDirectory: string): Promise<string[]> {
+    const app = await this.configService.getSandboxPreferences();
+    const project = await this.configService.getProjectSandbox(workingDirectory);
+    return [...app.allowWrite, ...(project?.allowWrite ?? [])];
+  }
+
+  /**
+   * What a session is started on that a running one cannot change: see
+   * SessionInstance.startKey. Not the folders added from an approval card:
+   * those reach the running session with the answer (addDirectories), and a
+   * revoked one restarts it by itself (restartForPermissions).
+   */
+  private async startKeyFor(settings: DiscussionSettings, workingDirectory: string): Promise<string> {
+    return JSON.stringify({
+      sandbox: await this.sandboxSettingsFor(settings, workingDirectory),
+      folders: additionalFolders({ workingDirectory, listed: await this.listedFolders(workingDirectory), added: [] }),
+    });
+  }
+
   /** sendMessage, returning the uuid the message went under whatever it was. */
   private async deliverMessage(
     conversationId: string,
@@ -845,8 +881,8 @@ export class ClaudeCodeService {
     // its SDK session.
     const restartReason = existingSession && !existingSession.inputChannel.isClosed()
       ? existingSession.restartForPermissions
-        ?? (existingSession.sandboxKey !== JSON.stringify(await this.sandboxSettingsFor(settings, workingDirectory))
-          ? `sandbox changed: ${settings.sandboxed ? 'sandboxed' : 'not sandboxed'}`
+        ?? (existingSession.startKey !== await this.startKeyFor(settings, workingDirectory)
+          ? `sandbox or folders changed: ${settings.sandboxed ? 'sandboxed' : 'not sandboxed'}`
           : undefined)
       : undefined;
     if (existingSession && restartReason) {
@@ -1457,8 +1493,9 @@ export class ClaudeCodeService {
       // The session grants the CLI takes at start: the mode and directories
       // (the rules are given once it runs, below).
       const grantedMode = this.sessionPermissionCache.mode(conversationId, settings.sandboxed);
-      const grantedDirectories = this.sessionPermissionCache.directories(conversationId, settings.sandboxed);
+      const folders = additionalFolders(await this.folderSources(conversationId, workingDirectory, settings.sandboxed));
       const sandbox = await this.sandboxSettingsFor(settings, workingDirectory);
+      const startKey = await this.startKeyFor(settings, workingDirectory);
 
       // Start query with AsyncIterable prompt — this keeps the process alive
       const queryIterator = query({
@@ -1469,7 +1506,20 @@ export class ClaudeCodeService {
           env: authEnv,
           pathToClaudeCodeExecutable: ClaudeCliPaths.findBundledCli() || undefined,
           canUseTool: permissionManager.createCanUseToolCallback(),
-          hooks: this.sessionSchedules.hooksFor(conversationId),
+          hooks: {
+            ...this.sessionSchedules.hooksFor(conversationId),
+            // Claude's file tools ask before writing outside the folders it
+            // may change: see allowedFolders. Read at each call, under the
+            // sandbox the session runs in then.
+            PreToolUse: [{
+              matcher: FILE_WRITE_TOOLS_MATCHER,
+              hooks: [fileProtectionHook(() => this.folderSources(
+                conversationId,
+                workingDirectory,
+                this.activeSessions.get(conversationId)?.sandboxed ?? settings.sandboxed,
+              ))],
+            }],
+          },
           includePartialMessages: true,
           agentProgressSummaries: true,
           thinking: thinkingConfig,
@@ -1522,7 +1572,9 @@ export class ClaudeCodeService {
           ...(grantedMode
             ? { permissionMode: grantedMode, ...(grantedMode === 'bypassPermissions' ? { allowDangerouslySkipPermissions: true } : {}) }
             : {}),
-          ...(grantedDirectories.length > 0 ? { additionalDirectories: grantedDirectories } : {}),
+          // The folders Claude may change besides this one: "edit without
+          // asking" covers them, and the sandbox lets commands write there.
+          ...(folders.length > 0 ? { additionalDirectories: folders } : {}),
           // Where its shell commands may write and connect: see cliSandboxSettings.
           sandbox,
           spawnClaudeCodeProcess: (options: SpawnOptions): SpawnedProcess => {
@@ -1563,7 +1615,7 @@ export class ClaudeCodeService {
         authGeneration: this.authGeneration,
         systemPrompt: systemPromptChoice,
         sandboxed: settings.sandboxed,
-        sandboxKey: JSON.stringify(sandbox),
+        startKey,
       };
       this.activeSessions.set(conversationId, session);
       this.emitActiveQueryCount();

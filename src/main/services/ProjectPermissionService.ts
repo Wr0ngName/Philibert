@@ -87,6 +87,21 @@ export class ProjectPermissionService {
   }
 
   /**
+   * The folders Claude Code keeps besides a project's own: the project's
+   * settings files' `permissions.additionalDirectories`, and its user
+   * settings' — which it gives the project's discussions either way.
+   */
+  savedDirectories(workingDirectory: string, userSettings: string = userSettingsFile()): string[] {
+    const folders = (file: string): string[] =>
+      this.toStrings(readJsonFile<RawSettings>(file).permissions?.additionalDirectories);
+    return [...new Set([
+      ...folders(getLocalSettingsPath(workingDirectory)),
+      ...folders(getSharedSettingsPath(workingDirectory)),
+      ...folders(userSettings),
+    ])];
+  }
+
+  /**
    * Remove an entry from `.claude/settings.local.json`, leaving every other
    * key of the file as it was. Returns the updated list.
    */

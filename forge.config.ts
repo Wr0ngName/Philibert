@@ -73,6 +73,8 @@ class MakerRpmUnstripped extends MakerRpm {
 
 // Channel server output path (built by esbuild during generateAssets)
 const channelServerOutput = './out/channel-server.cjs';
+// Channel mode's file protection hook, run by Claude Code as a script (built likewise)
+const fileProtectionHookOutput = './out/file-protection-hook.cjs';
 
 // whisper-cli for local speech-to-text, compiled by the vendor:whisper:* CI
 // jobs (whisper.cpp publishes no prebuilt binaries) and fetched into vendor/
@@ -97,6 +99,8 @@ const config: ForgeConfig = {
       console.log('\x1b[36mBuilding channel-server...\x1b[0m');
       execSync('npm run build:channel-server', { stdio: 'inherit' });
       console.log('Channel server built successfully');
+      execSync('npm run build:file-protection-hook', { stdio: 'inherit' });
+      console.log('File protection hook built successfully');
 
       if (isWindowsBuild) {
         const bundleType = isOnlineBuild ? 'online' : 'offline';
@@ -353,6 +357,7 @@ const config: ForgeConfig = {
     extraResource: [
       './resources/app-update.yml',
       channelServerOutput,
+      fileProtectionHookOutput,
       // Bundle type marker file (online or offline) - always included for Windows
       ...(isWindowsBuild ? [bundleTypeFile] : []),
       // Local speech-to-text binary, when a build has one

@@ -211,9 +211,19 @@ export const ClaudeCliPaths = {
  */
 export const ChannelPaths = {
   getChannelServerScript(): string | null {
+    return ChannelPaths.findScript('channel-server.cjs');
+  },
+
+  /** Channel mode's file protection hook (channel/file-protection-hook). */
+  getFileProtectionHookScript(): string | null {
+    return ChannelPaths.findScript('file-protection-hook.cjs');
+  },
+
+  /** A script built beside the app: in its resources once packaged, in out/ in development. */
+  findScript(name: string): string | null {
     const candidates = [
-      path.join(getResourcesPath(), 'channel-server.cjs'),
-      path.join(app.getAppPath(), 'out', 'channel-server.cjs'),
+      path.join(getResourcesPath(), name),
+      path.join(app.getAppPath(), 'out', name),
     ];
     for (const p of candidates) {
       if (fs.existsSync(p)) return p;

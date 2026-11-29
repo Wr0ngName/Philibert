@@ -32,6 +32,7 @@ import { ClaudeCliPaths, ChannelPaths } from '../../utils/resourcePaths';
 import type ConfigService from '../ConfigService';
 import type NotificationService from '../NotificationService';
 import { AuthValidator, ASK_USER_QUESTION_PREFIX } from '../claude';
+import { additionalFolders, allowedFolders } from '../claude/allowedFolders';
 import { sandboxBlocker } from '../claude/sandboxDependencies';
 import { parseGenericToolInput, buildGenericToolDescription } from '../claude/tool-input-parser';
 
@@ -40,7 +41,7 @@ import {
   type PermissionRequestPayload,
   type QuestionRequestPayload,
 } from './ChannelBridge';
-import { ChannelSession } from './ChannelSession';
+import { ChannelSession, type ChannelFolders } from './ChannelSession';
 
 const TURN_DONE_DELAY_MS = 2000;
 /**
@@ -162,23 +163,23 @@ export class ChannelService {
       const bridge = await this.ensureBridge();
 
       let active = this.sessions.get(conversationId);
-      const sandbox = cliSandboxSettings(
-        settings.sandboxed,
-        await this.configService.getSandboxPreferences(),
-        await this.configService.getProjectSandbox(workingDirectory),
-      );
-      if (active?.session.isRunning && JSON.stringify(active.session.sandbox) !== JSON.stringify(sandbox)) {
+      const app = await this.configService.getSandboxPreferences();
+      const project = await this.configService.getProjectSandbox(workingDirectory);
+      const sandbox = cliSandboxSettings(settings.sandboxed, app, project);
+      const folders = this.channelFolders(workingDirectory, [...app.allowWrite, ...(project?.allowWrite ?? [])]);
+      const startKey = (s: { sandbox: unknown; folders: ChannelFolders }) => JSON.stringify([s.sandbox, s.folders.additional, s.folders.allowed]);
+      if (active?.session.isRunning && startKey(active.session) !== startKey({ sandbox, folders })) {
         const resumeFrom = resumeSessionId ?? active.session.sessionId ?? undefined;
-        logger.info('Restarting channel session: its sandbox changed', {
+        logger.info('Restarting channel session: its sandbox or folders changed', {
           conversationId, sandboxed: settings.sandboxed, resumeFrom: resumeFrom?.slice(0, 20) ?? null,
         });
         await this.cleanupActiveSession(conversationId);
-        active = await this.createSession(conversationId, workingDirectory, bridge, settings, sandbox, resumeFrom);
+        active = await this.createSession(conversationId, workingDirectory, bridge, settings, sandbox, folders, resumeFrom);
       } else if (!active || !active.session.isRunning) {
         if (active) {
           void this.cleanupActiveSession(conversationId);
         }
-        active = await this.createSession(conversationId, workingDirectory, bridge, settings, sandbox, resumeSessionId);
+        active = await this.createSession(conversationId, workingDirectory, bridge, settings, sandbox, folders, resumeSessionId);
       }
 
       bridge.pushMessage(conversationId, message);
@@ -330,12 +331,28 @@ export class ChannelService {
     return signal;
   }
 
+  /**
+   * The folders Claude may change in a channel session (ChannelFolders): its
+   * folder and the listed ones; a channel session has no folders added from
+   * an approval card. Fails when the protection hook's script is missing:
+   * a session never starts without it.
+   */
+  private channelFolders(workingDirectory: string, listed: string[]): ChannelFolders {
+    const hookScript = ChannelPaths.getFileProtectionHookScript();
+    if (!hookScript) {
+      throw new Error('File protection hook script not found. Please rebuild with: npm run build:file-protection-hook');
+    }
+    const sources = { workingDirectory, listed, added: [] };
+    return { additional: additionalFolders(sources), allowed: allowedFolders(sources), hookScript };
+  }
+
   private async createSession(
     conversationId: string,
     workingDirectory: string,
     bridge: ChannelBridge,
     settings: DiscussionSettings,
     sandbox: Record<string, unknown>,
+    folders: ChannelFolders,
     resumeSessionId?: string,
   ): Promise<ActiveChannelSession> {
     const selectedModel = settings.model;
@@ -375,6 +392,7 @@ export class ChannelService {
       effortLevel,
       systemPrompt,
       sandbox,
+      folders,
       resumeSessionId,
       onSessionId: (convId, sessionId) => {
         this.send(IPC_CHANNELS.CLAUDE_SESSION_ID, convId, sessionId);

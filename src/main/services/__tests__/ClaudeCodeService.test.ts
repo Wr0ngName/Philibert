@@ -3846,6 +3846,56 @@ describe('ClaudeCodeService', () => {
         await sent;
       });
 
+      it('gives Claude Code the folders listed in Settings, which "edit without asking" and the sandbox cover', async () => {
+        await configService.setConfig({ sandbox: { enabledByDefault: true, allowedDomains: [], allowWrite: ['/srv/cache', '/home/user'] } });
+        const { release, captured } = heldSession();
+        const sent = service.sendMessage(TEST_CONV_ID, 'Hello', '/home/user', undefined, undefined, UNSANDBOXED);
+        await tick();
+
+        // The discussion's own folder is Claude Code's already.
+        expect(captured.options?.additionalDirectories).toEqual(['/srv/cache']);
+        release();
+        await sent;
+      });
+
+      it("starts with the file protection on Claude's file tools: asked outside the folders, left to the mode inside", async () => {
+        await configService.setConfig({ sandbox: { enabledByDefault: true, allowedDomains: [], allowWrite: ['/srv/cache'] } });
+        const { release, captured } = heldSession();
+        const sent = service.sendMessage(TEST_CONV_ID, 'Hello', '/home/user', undefined, undefined, SANDBOXED);
+        await tick();
+
+        const [protection] = ((captured.options?.hooks as Record<string, unknown> | undefined)?.PreToolUse ?? []) as Array<{ matcher: string; hooks: Array<(input: unknown, id: undefined, options: { signal: AbortSignal }) => Promise<unknown>> }>;
+        expect(protection.matcher).toBe('Write|Edit|NotebookEdit');
+        const verdict = (file: string) => protection.hooks[0]({ hook_event_name: 'PreToolUse', tool_name: 'Write', tool_input: { file_path: file } }, undefined, { signal: new AbortController().signal });
+        await expect(verdict('/etc/passwd')).resolves.toMatchObject({ hookSpecificOutput: { permissionDecision: 'ask' } });
+        await expect(verdict('/srv/cache/a.txt')).resolves.toEqual({});
+        await expect(verdict('/home/user/src/a.ts')).resolves.toEqual({});
+        // The schedules' hooks are kept beside it.
+        expect(captured.options?.hooks).toHaveProperty('Stop');
+        release();
+        await sent;
+      });
+
+      it('starts the session again, resuming, once the listed folders change, and not before', async () => {
+        const first = heldSession();
+        const sent = service.sendMessage(TEST_CONV_ID, 'Hello', '/home/user', undefined, undefined, UNSANDBOXED);
+        await tick();
+        const same = service.sendMessage(TEST_CONV_ID, 'Same folders', '/home/user', undefined, undefined, UNSANDBOXED);
+        await tick();
+        expect(mockQuery).toHaveBeenCalledTimes(1);
+
+        await configService.setConfig({ sandbox: { enabledByDefault: true, allowedDomains: [], allowWrite: ['/srv/new'] } });
+        const second = heldSession();
+        const next = service.sendMessage(TEST_CONV_ID, 'Again', '/home/user', undefined, undefined, UNSANDBOXED);
+        await tick();
+
+        expect(mockQuery).toHaveBeenCalledTimes(2);
+        expect(second.captured.options).toMatchObject({ resume: 'session-a', additionalDirectories: ['/srv/new'] });
+        first.release();
+        second.release();
+        await Promise.all([sent, same, next]);
+      });
+
       it('starts an unsandboxed discussion with the sandbox off, whatever the user\'s own settings say', async () => {
         const { release, captured } = heldSession();
         const sent = service.sendMessage(TEST_CONV_ID, 'Hello', '/home/user', undefined, undefined, UNSANDBOXED);

@@ -90,7 +90,7 @@ vi.mock('../../../utils/logger', () => ({
 
 vi.mock('../../../utils/resourcePaths', () => ({
   ClaudeCliPaths: { findBundledCli: vi.fn(() => '/bundled/claude') },
-  ChannelPaths: { getChannelServerScript: vi.fn(() => '/channel-server.cjs') },
+  ChannelPaths: { getChannelServerScript: vi.fn(() => '/channel-server.cjs'), getFileProtectionHookScript: vi.fn(() => '/file-protection-hook.cjs') },
   getChannelSessionsDir: () => paths.sessions,
   WindowsPaths: {
     hasBundledGit: () => false,
@@ -110,6 +110,7 @@ import type { SystemPromptChoice } from '../../../../shared/system-prompt';
 import { IPC_CHANNELS } from '../../../../shared/types';
 import { useInstalledSandboxTools } from '../../../../test-setup/sandbox-tools';
 import { createMockBrowserWindow } from '../../../__tests__/setup';
+import { ChannelPaths } from '../../../utils/resourcePaths';
 import ClaudeCodeService from '../../ClaudeCodeService';
 import ConfigService from '../../ConfigService';
 
@@ -203,6 +204,29 @@ describe("a channel discussion's sandbox", () => {
 
     expect(terminals).toHaveLength(1);
     expect(terminals[0].killed).toBe(false);
+  });
+
+  it('starts its terminal again, resuming, when the folders Claude may change differ, and gives it them', async () => {
+    const extra = fs.mkdtempSync(path.join(root, 'extra-'));
+    await service.sendMessage(CONVERSATION, 'Hello', folder, undefined, undefined, SANDBOXED);
+    expect(terminals[0].args).not.toContain('--add-dir');
+
+    await configService.setConfig({ sandbox: { ...(await configService.getSandboxPreferences()), allowWrite: [extra] } });
+    await service.sendMessage(CONVERSATION, 'Next', folder, 'sdk-1', undefined, SANDBOXED);
+
+    expect(terminals).toHaveLength(2);
+    expect(terminals[0].killed).toBe(true);
+    expect(terminals[1].args).toEqual(expect.arrayContaining(['--resume', 'sdk-1', '--add-dir', extra]));
+  });
+
+  it('does not start without its file protection hook', async () => {
+    vi.mocked(ChannelPaths.getFileProtectionHookScript).mockReturnValueOnce(null);
+
+    await service.sendMessage(CONVERSATION, 'Hello', folder, undefined, undefined, SANDBOXED);
+
+    expect(terminals).toHaveLength(0);
+    const errors = mockSend.mock.calls.filter((call) => call[0] === IPC_CHANNELS.CLAUDE_ERROR).map((call) => call[2]);
+    expect(errors).toEqual([expect.stringContaining('File protection hook script not found')]);
   });
 
   it('does not start a sandboxed discussion whose sandbox cannot run, and says what to install', async () => {
