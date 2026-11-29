@@ -134,3 +134,26 @@ describe('revoke', () => {
     expect(readLocalSettings()).toEqual({ permissions: { allow: ['Write'] } });
   });
 });
+
+describe('wholeShellGrants', () => {
+  let userSettings: string;
+
+  beforeEach(() => {
+    userSettings = path.join(projectDir, 'user-settings.json');
+  });
+
+  it('is empty without settings files', () => {
+    expect(service.wholeShellGrants(projectDir, userSettings)).toEqual([]);
+  });
+
+  it("names each shell a saved rule allows whole, for the project (either file, once) and everywhere — not a rule for some commands, nor another tool", () => {
+    writeSettings('settings.local.json', { permissions: { allow: ['Bash', 'Bash(npm test)', 'Write'] } });
+    writeSettings('settings.json', { permissions: { allow: ['Bash', 'PowerShell(Get-ChildItem)'] } });
+    fs.writeFileSync(userSettings, JSON.stringify({ permissions: { allow: ['PowerShell', 'WebFetch'] }, cleanupPeriodDays: 30 }));
+
+    expect(service.wholeShellGrants(projectDir, userSettings)).toEqual([
+      { toolName: 'Bash', scope: 'project' },
+      { toolName: 'PowerShell', scope: 'global' },
+    ]);
+  });
+});

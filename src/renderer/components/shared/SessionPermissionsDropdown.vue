@@ -17,9 +17,9 @@
  * red while the discussion runs unsandboxed.
  */
 
-import { SANDBOX_NOT_AVAILABLE_CAUTION, SANDBOXED_SHELL_SUMMARY, UNSANDBOXED_SHELL_SUMMARY } from '@shared/sandbox';
+import { leavingSandboxWarning, SANDBOX_NOT_AVAILABLE_CAUTION, SANDBOXED_SHELL_SUMMARY, UNSANDBOXED_SHELL_SUMMARY } from '@shared/sandbox';
 import { SHELL_TOOLS, sessionEntryTitle } from '@shared/session-permissions';
-import type { ProjectPermissionEntry, SessionPermissionEntry } from '@shared/types';
+import type { ProjectPermissionEntry, SessionPermissionEntry, WholeShellGrant } from '@shared/types';
 import { ref, computed, onMounted, onUnmounted, watch } from 'vue';
 
 import { useWindowsSandbox } from '../../composables/useWindowsSandbox';
@@ -31,6 +31,7 @@ import { useUiStore } from '../../stores/ui';
 import { formatTime } from '../../utils/date';
 import { logger } from '../../utils/logger';
 import { projectEntryDetail, projectEntrySourceLabel, projectEntryTitle } from '../../utils/project-permissions';
+import Button from './Button.vue';
 import ToggleSwitch from './ToggleSwitch.vue';
 import TransitionFade from './TransitionFade.vue';
 import WindowsSandboxSetup from './WindowsSandboxSetup.vue';
@@ -62,13 +63,50 @@ const sandboxUsable = computed(() => useWindowsSandbox().usable());
 /** Not usable, only for want of its one-time setup, which can be done from here. */
 const sandboxSettable = computed(() => useWindowsSandbox().settable());
 
-/** Run the discussion's shell commands in the sandbox or not, from its next message on. */
+/** Leaving the sandbox, waiting for its confirming: what it would let through (leavingSandboxWarning). */
+const leaveWarning = ref<string | null>(null);
+
+/**
+ * The shells allowed whole that a discussion out of the sandbox would run
+ * unasked: this session's grants made outside the sandbox (one made inside
+ * it is not in force out of it, see shellReach), and the rules saved for
+ * the project or everywhere.
+ */
+async function wholeShellGrantsOutside(): Promise<WholeShellGrant[]> {
+  const session = permissions.value.flatMap((p): WholeShellGrant[] =>
+    p.kind === 'rule' && SHELL_TOOLS.has(p.toolName) && !p.ruleContent && !p.sandboxed ? [{ toolName: p.toolName, scope: 'session' }] : []);
+  const workingDirectory = settingsStore.workingDirectory;
+  const saved = workingDirectory ? await window.electron.claude.getWholeShellGrants(workingDirectory) : [];
+  return [...session, ...saved];
+}
+
+/**
+ * Run the discussion's shell commands in the sandbox or not, from its next
+ * message on. Leaving it while a shell is allowed whole asks first: out of
+ * it, those commands run unasked, anywhere.
+ */
 async function setSandboxed(value: boolean): Promise<void> {
+  if (!value && leaveWarning.value === null) {
+    try {
+      leaveWarning.value = leavingSandboxWarning(await wholeShellGrantsOutside());
+    } catch (err) {
+      // Not knowing what is allowed, it is not left unasked either.
+      logger.error('Failed to read the shell grants before leaving the sandbox', { error: err });
+      leaveWarning.value = `Claude's allowed commands could not be read. ${UNSANDBOXED_SHELL_SUMMARY}`;
+    }
+    if (leaveWarning.value !== null) return;
+  }
+  leaveWarning.value = null;
   try {
     await conversationsStore.setCurrentSettings({ sandboxed: value });
   } catch (err) {
     logger.error('Failed to change the discussion sandbox', { error: err });
   }
+}
+
+/** Stay in the sandbox: the leaving is dropped. */
+function stayInSandbox(): void {
+  leaveWarning.value = null;
 }
 
 /**
@@ -283,6 +321,34 @@ onUnmounted(() => {
               compact
             />
           </template>
+          <div
+            v-else-if="leaveWarning"
+            class="mt-1"
+            role="alert"
+            data-testid="sandbox-leave-confirm"
+          >
+            <p class="text-xs text-red-600 dark:text-red-400">
+              {{ leaveWarning }}
+            </p>
+            <div class="flex gap-2 mt-1.5">
+              <Button
+                size="sm"
+                variant="danger"
+                data-testid="sandbox-leave"
+                @click="setSandboxed(false)"
+              >
+                Leave the sandbox
+              </Button>
+              <Button
+                size="sm"
+                variant="secondary"
+                data-testid="sandbox-stay"
+                @click="stayInSandbox"
+              >
+                Stay sandboxed
+              </Button>
+            </div>
+          </div>
           <template v-else>
             <p
               :class="['text-xs mt-1', sandboxed ? 'text-surface-500 dark:text-surface-400' : 'text-red-600 dark:text-red-400']"

@@ -296,6 +296,9 @@ const electronAPI: ElectronAPI = {
     revokeProjectPermission: (workingDirectory: string, kind: ProjectPermissionEntry['kind'], value: string) =>
       ipcRenderer.invoke(IPC_CHANNELS.CLAUDE_REVOKE_PROJECT_PERMISSION, workingDirectory, kind, value),
 
+    getWholeShellGrants: (workingDirectory: string) =>
+      ipcRenderer.invoke(IPC_CHANNELS.CLAUDE_GET_WHOLE_SHELL_GRANTS, workingDirectory),
+
     onToolExecuted: (callback) => {
       const handler = (
         _event: Electron.IpcRendererEvent,

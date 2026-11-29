@@ -644,6 +644,15 @@ export type SessionPermissionEntry =
   });
 
 /**
+ * A shell tool allowed whole — any command, without asking — and where:
+ * for this discussion ('session'), saved for its project, or everywhere.
+ */
+export interface WholeShellGrant {
+  toolName: string;
+  scope: PermissionScope;
+}
+
+/**
  * Which project settings file a project permission lives in.
  * - local: `.claude/settings.local.json` — per-user, where "Allow in project" writes
  * - shared: `.claude/settings.json` — usually committed, so it is shown but not edited
@@ -2446,6 +2455,7 @@ export const IPC_CHANNELS = {
   CLAUDE_GET_PROJECT_PERMISSIONS: 'claude:get-project-permissions',
   /** Remove an allow rule or directory from `.claude/settings.local.json` */
   CLAUDE_REVOKE_PROJECT_PERMISSION: 'claude:revoke-project-permission',
+  CLAUDE_GET_WHOLE_SHELL_GRANTS: 'claude:get-whole-shell-grants',
   /** System status note (compaction, model change, etc.) — rendered as a separator, not inline text */
   CLAUDE_SYSTEM_NOTE: 'claude:system-note',
   /** A turn was stopped by a claude.ai usage limit with a known reset time */

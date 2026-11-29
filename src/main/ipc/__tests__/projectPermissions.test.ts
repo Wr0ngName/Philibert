@@ -72,6 +72,22 @@ describe('project permissions IPC', () => {
     await expect(invoke(IPC_CHANNELS.CLAUDE_GET_PROJECT_PERMISSIONS, projectDir)).resolves.toHaveLength(1);
   });
 
+  it("names the shells allowed whole for the project and in Claude Code's user settings", async () => {
+    const configDir = path.join(projectDir, 'cli-config');
+    fs.mkdirSync(configDir);
+    fs.writeFileSync(path.join(configDir, 'settings.json'), JSON.stringify({ permissions: { allow: ['Bash'] } }));
+    fs.writeFileSync(path.join(projectDir, '.claude', 'settings.json'), JSON.stringify({ permissions: { allow: ['PowerShell'] } }));
+    vi.stubEnv('CLAUDE_CONFIG_DIR', configDir);
+    try {
+      await expect(invoke(IPC_CHANNELS.CLAUDE_GET_WHOLE_SHELL_GRANTS, projectDir)).resolves.toEqual([
+        { toolName: 'PowerShell', scope: 'project' },
+        { toolName: 'Bash', scope: 'global' },
+      ]);
+    } finally {
+      vi.unstubAllEnvs();
+    }
+  });
+
   it('rejects a working directory with path traversal', async () => {
     await expect(
       invoke(IPC_CHANNELS.CLAUDE_GET_PROJECT_PERMISSIONS, `${projectDir}/../elsewhere`)

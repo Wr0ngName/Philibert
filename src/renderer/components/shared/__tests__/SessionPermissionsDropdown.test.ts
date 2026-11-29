@@ -166,14 +166,19 @@ describe('SessionPermissionsDropdown sandbox', () => {
     id: 'perm-u', kind: 'rule', toolName: 'PowerShell', ruleContent: 'Get-ChildItem', description: '', grantedAt: 0,
   };
 
+  /** The shells allowed whole by a saved rule (main: ProjectPermissionService.wholeShellGrants). */
+  let getWholeShellGrants: ReturnType<typeof vi.fn>;
+
   beforeEach(() => {
     setActivePinia(createPinia());
+    getWholeShellGrants = vi.fn().mockResolvedValue([]);
     (globalThis as unknown as { window: Record<string, unknown> }).window.electron = {
       claude: {
         getSessionPermissions: vi.fn().mockResolvedValue([SHELL_IN_SANDBOX, SHELL_UNRESTRICTED, SESSION_GRANT, MODE_IN_SANDBOX]),
         revokeSessionPermission: vi.fn(),
         getProjectPermissions: vi.fn().mockResolvedValue([]),
         revokeProjectPermission: vi.fn(),
+        getWholeShellGrants,
       },
       config: { set: vi.fn().mockResolvedValue(undefined) },
       files: { onChange: vi.fn(() => () => {}) },
@@ -214,6 +219,67 @@ describe('SessionPermissionsDropdown sandbox', () => {
     expect(reaches(wrapper)).toEqual(['inactive', 'unrestricted', 'inactive']);
     expect(wrapper.get('[data-testid="permissions-shield"]').classes()).toContain('text-red-500');
     expect(wrapper.get('[data-testid="permissions-shield"]').attributes('title')).toContain('not sandboxed');
+  });
+
+  describe('leaving it while a shell is allowed whole', () => {
+    const confirm = (wrapper: ReturnType<typeof mount>) => wrapper.find('[data-testid="sandbox-leave-confirm"]');
+
+    it('asks first, saying which commands would run unasked, where they were allowed, and what is at risk', async () => {
+      getWholeShellGrants.mockResolvedValue([{ toolName: 'Bash', scope: 'project' }]);
+      const wrapper = await mountOpen();
+
+      await wrapper.get('[data-testid="sandbox-toggle"]').trigger('click');
+      await flushPromises();
+
+      expect(getWholeShellGrants).toHaveBeenCalledWith(PROJECT);
+      expect(useConversationsStore().settingsOf('conv-1').sandboxed).toBe(true);
+      expect(confirm(wrapper).find('p').text()).toBe(
+        'Out of the sandbox, Claude will run any Bash command without asking (you allowed it for this project): it can change or delete any of your files, anywhere on this computer.',
+      );
+
+      await wrapper.get('[data-testid="sandbox-leave"]').trigger('click');
+      await flushPromises();
+
+      expect(useConversationsStore().settingsOf('conv-1').sandboxed).toBe(false);
+      expect(confirm(wrapper).exists()).toBe(false);
+    });
+
+    it('stays sandboxed when told to', async () => {
+      getWholeShellGrants.mockResolvedValue([{ toolName: 'Bash', scope: 'global' }, { toolName: 'PowerShell', scope: 'project' }]);
+      const wrapper = await mountOpen();
+
+      await wrapper.get('[data-testid="sandbox-toggle"]').trigger('click');
+      await flushPromises();
+      expect(confirm(wrapper).text()).toContain('any Bash or PowerShell command without asking (you allowed it everywhere, for this project)');
+
+      await wrapper.get('[data-testid="sandbox-stay"]').trigger('click');
+      await flushPromises();
+
+      expect(useConversationsStore().settingsOf('conv-1').sandboxed).toBe(true);
+      expect(confirm(wrapper).exists()).toBe(false);
+    });
+
+    it('counts a whole shell this session allowed outside the sandbox, not one allowed inside it nor one command', async () => {
+      const outside: SessionPermissionEntry = { id: 'perm-o', kind: 'rule', toolName: 'Bash', description: '', grantedAt: 0 };
+      (window.electron.claude.getSessionPermissions as ReturnType<typeof vi.fn>).mockResolvedValue([SHELL_IN_SANDBOX, SHELL_UNRESTRICTED, outside]);
+      const wrapper = await mountOpen();
+
+      await wrapper.get('[data-testid="sandbox-toggle"]').trigger('click');
+      await flushPromises();
+
+      expect(confirm(wrapper).text()).toContain('any Bash command without asking (you allowed it in this discussion)');
+    });
+
+    it('asks too when what is allowed cannot be read', async () => {
+      getWholeShellGrants.mockRejectedValue(new Error('unreadable settings'));
+      const wrapper = await mountOpen();
+
+      await wrapper.get('[data-testid="sandbox-toggle"]').trigger('click');
+      await flushPromises();
+
+      expect(useConversationsStore().settingsOf('conv-1').sandboxed).toBe(true);
+      expect(confirm(wrapper).text()).toContain('could not be read');
+    });
   });
 
   describe('on Windows', () => {

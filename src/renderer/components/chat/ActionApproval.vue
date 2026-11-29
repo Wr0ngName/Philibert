@@ -7,7 +7,7 @@
 
 import { computed, onMounted, onUnmounted, ref } from 'vue';
 
-import { SANDBOXED_SHELL_SUMMARY, UNSANDBOXED_SHELL_SUMMARY } from '@shared/sandbox';
+import { SANDBOXED_SHELL_SUMMARY, UNSANDBOXED_SHELL_SUMMARY, unsandboxedWholeShellWarning } from '@shared/sandbox';
 import type { PendingAction, FileEditDetails, BashCommandDetails, GenericToolDetails, PermissionOptionVariant, PermissionScope, PermissionScopeOption, PermissionContext } from '@shared/types';
 import type { IconName } from '../shared/Icon.vue';
 
@@ -48,26 +48,18 @@ const broadestScopeOption = computed(() => {
 
 /**
  * What a broad grant lets through, for its second click: every host
- * (allNetworkGrant), or a shell tool whole, at this scope, when it is
- * more than the sandbox keeps in: a grant for this session in a discussion
- * running unsandboxed, or one saved for the project or everywhere — those
- * outlive this discussion's sandbox, and apply as well to discussions that
- * run without one. Null when the option needs no confirming: a narrow one
- * (this command), a session grant inside the sandbox, or a tool that is not
- * a shell.
+ * (allNetworkGrant), or a shell tool whole from a discussion running
+ * unsandboxed — for this session, or saved for the project or everywhere.
+ * Null when the option needs no confirming: a narrow one (this command), a
+ * tool that is not a shell, or a shell allowed from inside the sandbox,
+ * where its commands still reach only the sandbox; leaving the sandbox with
+ * it allowed is what asks (SessionPermissionsDropdown, leavingSandboxWarning).
  */
 function broadGrant(option: PermissionScopeOption): string | null {
   if (option.variant === 'all-network') return allNetworkGrant(option);
   const shell = props.action.shell;
-  if (!shell || option.variant) return null;
-  const tool = props.action.toolName;
-  if (option.scope === 'session') {
-    return shell.sandboxed
-      ? null
-      : `This lets Claude run any ${tool} command in this discussion without asking, unsandboxed: it can read, change or delete anything your account can, anywhere on this computer.`;
-  }
-  const where = option.scope === 'project' ? 'in every discussion of this project' : 'in every discussion';
-  return `This lets Claude run any ${tool} command ${where} without asking — saved, not only for this discussion. In a discussion running unsandboxed, that means anything your account can do, anywhere on this computer.`;
+  if (!shell || shell.sandboxed || option.variant) return null;
+  return unsandboxedWholeShellWarning({ toolName: props.action.toolName, scope: option.scope });
 }
 
 /**

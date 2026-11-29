@@ -98,12 +98,23 @@ describe('a shell command card', () => {
     expect(card.emitted('approve')).toEqual([['act-1', true, 'session', undefined]]);
   });
 
-  it('asks again before saving the whole shell for the project, even in the sandbox', async () => {
+  it('saves the whole shell for the project at one click from inside the sandbox: leaving it is what asks', async () => {
     const card = mountCard(bashAction({ sandboxed: true }));
 
     await button(card, 'Allow Bash in project').trigger('click');
+
+    expect(card.find('[data-testid="broad-grant-confirm"]').exists()).toBe(false);
+    expect(card.emitted('approve')).toEqual([['act-1', true, 'project', undefined]]);
+  });
+
+  it('asks again before saving the whole shell for the project from an unsandboxed discussion, saying what is at risk', async () => {
+    const card = mountCard(bashAction({ sandboxed: false }));
+
+    await button(card, 'Allow Bash in project').trigger('click');
     expect(card.emitted('approve')).toBeUndefined();
-    expect(card.get('[data-testid="broad-grant-confirm"]').text()).toContain('every discussion of this project');
+    expect(card.get('[data-testid="broad-grant-confirm"]').text()).toContain(
+      'Claude will run any Bash command in every discussion of this project without asking. This discussion is not sandboxed: a command can change or delete any of your files, anywhere on this computer.',
+    );
 
     await button(card, 'Cancel').trigger('click');
     expect(card.find('[data-testid="broad-grant-confirm"]').exists()).toBe(false);

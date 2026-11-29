@@ -12,6 +12,8 @@
  * user's account can, anywhere on the computer.
  */
 
+import type { WholeShellGrant } from './types';
+
 /** The app's sandbox settings: what new discussions start with, and what a sandboxed one may do. */
 export interface SandboxPreferences {
   /**
@@ -132,6 +134,39 @@ export const SANDBOX_NOT_AVAILABLE_CAUTION = 'Commands Claude runs can change an
 /** What an unsandboxed shell command may do, as the approval card says it. */
 export const UNSANDBOXED_SHELL_SUMMARY =
   'Not sandboxed: it runs as you, and can read, change or delete anything your account can, anywhere on this computer.';
+
+/** "Bash", "Bash or PowerShell": the shell tools named, each once. */
+function shellNames(grants: readonly WholeShellGrant[]): string {
+  return [...new Set(grants.map((g) => g.toolName))].join(' or ');
+}
+
+/** What any command of a shell can do, run unasked out of the sandbox: its risk, as plainly as it can be said. */
+const UNASKED_RISK = 'change or delete any of your files, anywhere on this computer';
+
+/**
+ * What leaving the sandbox lets through, for its confirming: the shells
+ * allowed whole (WholeShellGrant) whose commands would then run unasked and
+ * unconfined, and where they were allowed. Null with none: leaving needs no
+ * confirming. Inside the sandbox those grants reach only its folder, so they
+ * are said here, when the discussion leaves it, and not when granted there.
+ */
+export function leavingSandboxWarning(grants: readonly WholeShellGrant[]): string | null {
+  if (grants.length === 0) return null;
+  const where = [...new Set(grants.map((g) => g.scope))]
+    .map((scope) => ({ session: 'in this discussion', project: 'for this project', global: 'everywhere' })[scope])
+    .join(', ');
+  return `Out of the sandbox, Claude will run any ${shellNames(grants)} command without asking (you allowed it ${where}): it can ${UNASKED_RISK}.`;
+}
+
+/**
+ * What allowing a shell whole from an unsandboxed discussion lets through,
+ * for its confirming: for this discussion ('session'), or saved for its
+ * project or everywhere.
+ */
+export function unsandboxedWholeShellWarning(grant: WholeShellGrant): string {
+  const where = { session: 'in this discussion', project: 'in every discussion of this project', global: 'in every discussion' }[grant.scope];
+  return `Claude will run any ${grant.toolName} command ${where} without asking. This discussion is not sandboxed: a command can ${UNASKED_RISK}.`;
+}
 
 /**
  * The `sandbox` settings a discussion's Claude Code process starts with, in

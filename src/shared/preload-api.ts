@@ -43,6 +43,7 @@ import type {
   PermissionOptionVariant,
   PermissionScope,
   ProjectPermissionEntry,
+  WholeShellGrant,
   SessionPermissionEntry,
   DiscussionSettings,
   SessionRetention,
@@ -247,6 +248,8 @@ export interface ElectronAPI {
     onSessionPermissionsChanged: (callback: (conversationId: string, permissions: SessionPermissionEntry[]) => void) => () => void;
     /** Allow rules and directories from the project's settings files */
     getProjectPermissions: (workingDirectory: string) => Promise<ProjectPermissionEntry[]>;
+    /** Shell tools a saved rule allows whole for a project's discussions: its settings files, and everywhere */
+    getWholeShellGrants: (workingDirectory: string) => Promise<WholeShellGrant[]>;
     /** Remove an entry from `.claude/settings.local.json`; resolves to the updated list */
     revokeProjectPermission: (
       workingDirectory: string,
