@@ -43,7 +43,7 @@ beforeEach(() => {
   fakeElectron({ config: configApi });
   useSettingsStore().config = {
     ...DEFAULT_CONFIG,
-    sandbox: { enabledByDefault: true, allowedDomains: ['example.com'], allowWrite: ['~/.npm'] },
+    sandbox: { enabledByDefault: true, editWithoutAskingByDefault: false, allowedDomains: ['example.com'], allowWrite: ['~/.npm'] },
   };
 });
 
@@ -59,7 +59,18 @@ describe('the shell sandbox in Settings', () => {
 
     expect((wrapper.get('#sandbox-domains').element as HTMLTextAreaElement).value).toBe('example.com');
     expect((wrapper.get('#sandbox-write').element as HTMLTextAreaElement).value).toBe('~/.npm');
-    expect(section(wrapper).text()).toContain('anywhere on this computer');
+    expect(section(wrapper).text()).toContain('Not sandboxed, a command can change any of your files.');
+    expect(wrapper.get('[data-testid="edit-default-toggle"]').attributes('aria-checked')).toBe('false');
+  });
+
+  it('saves "edit without asking" for new discussions, beside the sandbox', async () => {
+    wrapper = mountSettings();
+    await flushPromises();
+
+    await wrapper.get('[data-testid="edit-default-toggle"]').trigger('click');
+    await click(wrapper, 'Save Changes');
+
+    expect(configApi.set).toHaveBeenCalledWith({ sandbox: expect.objectContaining({ enabledByDefault: true, editWithoutAskingByDefault: true }) });
   });
 
   it('saves the default and the lists, leaving out what the sandbox would not take', async () => {
@@ -74,7 +85,7 @@ describe('the shell sandbox in Settings', () => {
     await click(wrapper, 'Save Changes');
 
     expect(configApi.set).toHaveBeenCalledWith({
-      sandbox: { enabledByDefault: false, allowedDomains: ['example.com', '*.npmjs.org'], allowWrite: ['~/.npm', '/srv/cache'] },
+      sandbox: { enabledByDefault: false, editWithoutAskingByDefault: false, allowedDomains: ['example.com', '*.npmjs.org'], allowWrite: ['~/.npm', '/srv/cache'] },
     });
   });
 

@@ -182,7 +182,7 @@ describe('a channel discussion whose session runs', () => {
 });
 
 describe("a channel discussion's sandbox", () => {
-  const SANDBOXED = { model: '', effortLevel: 'high', thinkingMode: 'auto', sandboxed: true } as const;
+  const SANDBOXED = { model: '', effortLevel: 'high', thinkingMode: 'auto', sandboxed: true, editWithoutAsking: false } as const;
   /** The sandbox a terminal was started under, from the settings file it was given. */
   const sandboxOf = (args: string[]) => JSON.parse(fs.readFileSync(args[args.indexOf('--settings') + 1], 'utf-8')).sandbox;
 

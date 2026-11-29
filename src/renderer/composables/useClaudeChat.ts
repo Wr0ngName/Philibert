@@ -62,6 +62,7 @@ let cleanupSessionId: (() => void) | null = null;
 let cleanupSessionGone: (() => void) | null = null;
 let cleanupSystemPromptRecorded: (() => void) | null = null;
 let cleanupSessionPermissions: (() => void) | null = null;
+let cleanupPermissionMode: (() => void) | null = null;
 let cleanupSessionSchedules: (() => void) | null = null;
 let cleanupToolExecuted: (() => void) | null = null;
 let cleanupSystemNote: (() => void) | null = null;
@@ -1098,6 +1099,12 @@ export function useClaudeChat() {
       chatStore.updateSessionPermissions(conversationId, permissions);
     });
 
+    // The permission mode Claude Code reports a session runs in: the edit
+    // switch shows it as it is (conversations.noteReportedMode).
+    cleanupPermissionMode = window.electron.claude.onPermissionMode((conversationId, mode) => {
+      conversationsStore.noteReportedMode(conversationId, mode);
+    });
+
     // Handle tool execution completed - update inline tool use indicator and dismiss
     // any lingering ActionApproval (e.g. auto-resolved by "allow for this session")
     cleanupToolExecuted = window.electron.claude.onToolExecuted((conversationId, actionId) => {
@@ -1239,6 +1246,10 @@ export function useClaudeChat() {
     if (cleanupSessionSchedules) {
       cleanupSessionSchedules();
       cleanupSessionSchedules = null;
+    }
+    if (cleanupPermissionMode) {
+      cleanupPermissionMode();
+      cleanupPermissionMode = null;
     }
     if (cleanupSessionPermissions) {
       cleanupSessionPermissions();

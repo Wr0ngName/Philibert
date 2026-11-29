@@ -33,8 +33,12 @@ export function cliRuleString(toolName: string, ruleContent?: string): string {
  * Discussions saved before entries had a `kind` wrote every grant as a tool
  * name: `mode:<mode>` for a permission mode, `*` for bypassPermissions,
  * `dir:<path>` for a directory, and the tool's name for a rule. Those are
- * read into the matching kind. Anything that is not an entry at all — no id,
- * no name — is dropped, so a damaged save cannot grant something by accident.
+ * read into the matching kind. A permission mode — saved that way, or with
+ * kind `mode` — is dropped: the mode is the discussion's own setting now,
+ * shown and changed in its permissions menu (DiscussionSettings.
+ * editWithoutAsking), never a grant held out of sight. Anything that is not
+ * an entry at all — no id, no name — is dropped too, so a damaged save
+ * cannot grant something by accident.
  */
 export function normalizeSessionEntry(raw: unknown): SessionPermissionEntry | null {
   if (!raw || typeof raw !== 'object') return null;
@@ -47,9 +51,6 @@ export function normalizeSessionEntry(raw: unknown): SessionPermissionEntry | nu
     ...(e.sandboxed === true ? { sandboxed: true } : {}),
   };
 
-  if (e.kind === 'mode') {
-    return typeof e.mode === 'string' && e.mode ? { ...base, kind: 'mode', mode: e.mode } : null;
-  }
   if (e.kind === 'directory') {
     return typeof e.directory === 'string' && e.directory ? { ...base, kind: 'directory', directory: e.directory } : null;
   }
@@ -57,11 +58,9 @@ export function normalizeSessionEntry(raw: unknown): SessionPermissionEntry | nu
 
   if (typeof e.toolName !== 'string' || e.toolName.length === 0) return null;
   if (e.kind === undefined) {
-    if (e.toolName === '*') return { ...base, kind: 'mode', mode: 'bypassPermissions' };
-    if (e.toolName.startsWith('mode:')) {
-      const mode = e.toolName.slice('mode:'.length);
-      return mode ? { ...base, kind: 'mode', mode } : null;
-    }
+    // A permission mode, saved as a grant before modes were the discussion's
+    // own setting (DiscussionSettings.editWithoutAsking): not one any more.
+    if (e.toolName === '*' || e.toolName.startsWith('mode:')) return null;
     if (e.toolName.startsWith('dir:')) {
       const directory = e.toolName.slice('dir:'.length);
       return directory ? { ...base, kind: 'directory', directory } : null;
@@ -101,8 +100,6 @@ export function sessionEntryTitle(entry: SessionPermissionEntry): string {
     case 'rule':
       if (isAllNetworkRule(entry)) return 'All network access';
       return entry.ruleContent ? `${entry.toolName} (${entry.ruleContent})` : entry.toolName;
-    case 'mode':
-      return `Mode: ${entry.mode}`;
     case 'directory':
       return `Directory: ${entry.directory}`;
   }

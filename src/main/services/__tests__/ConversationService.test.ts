@@ -122,7 +122,7 @@ describe('the folder', () => {
 });
 
 describe('session grants saved with a discussion', () => {
-  it('are read into today\'s shape, entries saved before they had a kind included', async () => {
+  it('are read into today\'s shape, entries saved before they had a kind included, a permission mode left out', async () => {
     await seed('c', ['m1']);
     const details = readJson(detailsFile('c'));
     fs.writeFileSync(detailsFile('c'), JSON.stringify({
@@ -138,7 +138,6 @@ describe('session grants saved with a discussion', () => {
 
     expect((await whole('c'))?.sessionPermissions).toEqual([
       { id: '1', kind: 'rule', toolName: 'Bash', ruleContent: 'npm test', description: 'd', grantedAt: 1 },
-      { id: '2', kind: 'mode', mode: 'acceptEdits', description: 'd', grantedAt: 2 },
       { id: '3', kind: 'directory', directory: '/home/user/other', description: 'd', grantedAt: 3 },
       { id: '4', kind: 'rule', toolName: 'Bash', sandboxed: true, description: 'd', grantedAt: 4 },
     ]);

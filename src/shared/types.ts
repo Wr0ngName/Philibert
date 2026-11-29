@@ -609,9 +609,9 @@ interface SessionPermissionBase {
    * Granted while the discussion ran sandboxed, in answer to a shell command
    * (Bash, PowerShell): it is in force inside the sandbox only, so not while
    * the discussion runs without it (entryInForce). A shell rule allows
-   * commands that were confined when it was given; a mode or a directory
-   * given with it — the CLI's "accept edits" and the folder the command
-   * wrote to — let such commands change files unasked once out of it.
+   * commands that were confined when it was given; a directory given with
+   * it — the folder the command wrote to — lets such commands change files
+   * there unasked once out of it.
    */
   sandboxed?: boolean;
 }
@@ -622,7 +622,6 @@ interface SessionPermissionBase {
  *
  * - `rule`: an allow rule, which the CLI matches: the whole tool without
  *   `ruleContent`, otherwise only what the rule covers (`Bash(npm test *)`).
- * - `mode`: a permission mode the session runs in (accept edits).
  * - `directory`: a directory added to the session's working directories.
  */
 export type SessionPermissionEntry =
@@ -632,11 +631,6 @@ export type SessionPermissionEntry =
     toolName: string;
     /** What of the tool it allows, in the CLI's rule syntax; absent for the whole tool */
     ruleContent?: string;
-  })
-  | (SessionPermissionBase & {
-    kind: 'mode';
-    /** The SDK permission mode, e.g. 'acceptEdits' */
-    mode: string;
   })
   | (SessionPermissionBase & {
     kind: 'directory';
@@ -984,6 +978,15 @@ export interface DiscussionSettings {
    * discussion starts with; changing one discussion's leaves it as it is.
    */
   sandboxed: boolean;
+  /**
+   * Whether Claude edits files without asking, in the folders it may change
+   * (claude/allowedFolders): Claude Code's acceptEdits mode, which also lets
+   * its file commands (`rm`, `mv`, `cp`…) run unasked there — and asks for
+   * anything outside them (measured on CLI 2.1.332). Off, every edit asks.
+   * The app's `sandbox.editWithoutAskingByDefault` is what a new discussion
+   * starts with.
+   */
+  editWithoutAsking: boolean;
 }
 
 /**
@@ -1249,6 +1252,8 @@ export interface Conversation {
    * default when opened, as the settings above are.
    */
   sandboxed?: boolean;
+  /** Whether it edits without asking (DiscussionSettings.editWithoutAsking); absent likewise. */
+  editWithoutAsking?: boolean;
   /**
    * Execution mode this conversation was started in. The SDK and channel CLI
    * keep separate session stores, so a conversation started in one mode can't
@@ -1383,6 +1388,7 @@ export interface ConversationUpdate {
   effortLevel?: EffortLevel;
   thinkingMode?: ThinkingMode;
   sandboxed?: boolean;
+  editWithoutAsking?: boolean;
   executionMode?: ExecutionMode;
   lastSessionUsage?: SessionUsage;
   lastReceivedAt?: number;
@@ -2460,6 +2466,10 @@ export const IPC_CHANNELS = {
   /** Remove an allow rule or directory from `.claude/settings.local.json` */
   CLAUDE_REVOKE_PROJECT_PERMISSION: 'claude:revoke-project-permission',
   CLAUDE_GET_WHOLE_SHELL_GRANTS: 'claude:get-whole-shell-grants',
+  /** Main → renderer: the permission mode Claude Code reports a discussion's session runs in. */
+  CLAUDE_PERMISSION_MODE: 'claude:permission-mode',
+  /** Renderer → main: edit without asking, or not, in a discussion's running session, now. */
+  CLAUDE_SET_EDIT_WITHOUT_ASKING: 'claude:set-edit-without-asking',
   /** System status note (compaction, model change, etc.) — rendered as a separator, not inline text */
   CLAUDE_SYSTEM_NOTE: 'claude:system-note',
   /** A turn was stopped by a claude.ai usage limit with a known reset time */

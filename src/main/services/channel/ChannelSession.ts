@@ -172,6 +172,8 @@ export interface ChannelSessionOptions {
   sandbox: Record<string, unknown>;
   /** The folders Claude may change: see ChannelFolders. */
   folders: ChannelFolders;
+  /** Edit without asking in them (DiscussionSettings.editWithoutAsking): Claude Code's acceptEdits mode. */
+  editWithoutAsking: boolean;
   resumeSessionId?: string;
   onFatalError?: ChannelSessionErrorCallback;
   onPtyError?: ChannelSessionErrorCallback;
@@ -193,6 +195,7 @@ export class ChannelSession {
   private readonly systemPrompt: SystemPromptChoice;
   readonly sandbox: Record<string, unknown>;
   readonly folders: ChannelFolders;
+  readonly editWithoutAsking: boolean;
   private onFatalError?: ChannelSessionErrorCallback;
   private onPtyError?: ChannelSessionErrorCallback;
   private onPermissionRequest?: ChannelSessionPermissionCallback;
@@ -222,6 +225,7 @@ export class ChannelSession {
     this.systemPrompt = options.systemPrompt;
     this.sandbox = options.sandbox;
     this.folders = options.folders;
+    this.editWithoutAsking = options.editWithoutAsking;
     this.resumeSessionId = options.resumeSessionId || null;
     this.onFatalError = options.onFatalError;
     this.onPtyError = options.onPtyError;
@@ -315,6 +319,7 @@ export class ChannelSession {
     args.push('--settings', startSettingsPath);
     // The folders Claude may change besides its own: see ChannelFolders.
     for (const folder of this.folders.additional) args.push('--add-dir', folder);
+    if (this.editWithoutAsking) args.push('--permission-mode', 'acceptEdits');
 
     if (this.resumeSessionId) {
       args.push('--resume', this.resumeSessionId);

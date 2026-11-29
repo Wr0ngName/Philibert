@@ -160,7 +160,7 @@ describe('SessionPermissionsDropdown sandbox', () => {
     id: 'perm-s', kind: 'rule', toolName: 'Bash', description: 'Allow Bash for this session', grantedAt: 0, sandboxed: true,
   };
   const MODE_IN_SANDBOX: SessionPermissionEntry = {
-    id: 'perm-m', kind: 'mode', mode: 'acceptEdits', description: '', grantedAt: 0, sandboxed: true,
+    id: 'perm-m', kind: 'directory', directory: '/home/user/other', description: '', grantedAt: 0, sandboxed: true,
   };
   const SHELL_UNRESTRICTED: SessionPermissionEntry = {
     id: 'perm-u', kind: 'rule', toolName: 'PowerShell', ruleContent: 'Get-ChildItem', description: '', grantedAt: 0,

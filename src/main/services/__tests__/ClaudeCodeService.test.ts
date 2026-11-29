@@ -2427,7 +2427,7 @@ describe('ClaudeCodeService', () => {
     });
 
     describe("a discussion's own settings", () => {
-      const HAIKU: DiscussionSettings = { model: 'claude-haiku-4-5-20251001', effortLevel: 'low', thinkingMode: 'disabled', sandboxed: true };
+      const HAIKU: DiscussionSettings = { model: 'claude-haiku-4-5-20251001', effortLevel: 'low', thinkingMode: 'disabled', sandboxed: true, editWithoutAsking: false };
 
       /** A session that stays open after its first frames — its init by default — as a persistent one does. */
       function openSession(frames: Record<string, unknown>[] = [{ type: 'system', subtype: 'init', session_id: 'session-a', slash_commands: [] }]) {
@@ -3824,12 +3824,12 @@ describe('ClaudeCodeService', () => {
     }
 
     describe('in the shell sandbox', () => {
-      const SANDBOXED: DiscussionSettings = { model: '', effortLevel: 'high', thinkingMode: 'auto', sandboxed: true };
+      const SANDBOXED: DiscussionSettings = { model: '', effortLevel: 'high', thinkingMode: 'auto', sandboxed: true, editWithoutAsking: false };
       const UNSANDBOXED: DiscussionSettings = { ...SANDBOXED, sandboxed: false };
       const tick = () => new Promise((resolve) => setTimeout(resolve, 20));
 
       it('starts a sandboxed discussion confined, its escapes refused and its commands still asked', async () => {
-        await configService.setConfig({ sandbox: { enabledByDefault: true, allowedDomains: ['example.com'], allowWrite: ['/srv/cache'] } });
+        await configService.setConfig({ sandbox: { enabledByDefault: true, editWithoutAskingByDefault: false, allowedDomains: ['example.com'], allowWrite: ['/srv/cache'] } });
         const { release, captured } = heldSession();
         const sent = service.sendMessage(TEST_CONV_ID, 'Hello', '/home/user', undefined, undefined, SANDBOXED);
         await tick();
@@ -3847,7 +3847,7 @@ describe('ClaudeCodeService', () => {
       });
 
       it('gives Claude Code the folders listed in Settings, which "edit without asking" and the sandbox cover', async () => {
-        await configService.setConfig({ sandbox: { enabledByDefault: true, allowedDomains: [], allowWrite: ['/srv/cache', '/home/user'] } });
+        await configService.setConfig({ sandbox: { enabledByDefault: true, editWithoutAskingByDefault: false, allowedDomains: [], allowWrite: ['/srv/cache', '/home/user'] } });
         const { release, captured } = heldSession();
         const sent = service.sendMessage(TEST_CONV_ID, 'Hello', '/home/user', undefined, undefined, UNSANDBOXED);
         await tick();
@@ -3859,7 +3859,7 @@ describe('ClaudeCodeService', () => {
       });
 
       it("starts with the file protection on Claude's file tools: asked outside the folders, left to the mode inside", async () => {
-        await configService.setConfig({ sandbox: { enabledByDefault: true, allowedDomains: [], allowWrite: ['/srv/cache'] } });
+        await configService.setConfig({ sandbox: { enabledByDefault: true, editWithoutAskingByDefault: false, allowedDomains: [], allowWrite: ['/srv/cache'] } });
         const { release, captured } = heldSession();
         const sent = service.sendMessage(TEST_CONV_ID, 'Hello', '/home/user', undefined, undefined, SANDBOXED);
         await tick();
@@ -3884,7 +3884,7 @@ describe('ClaudeCodeService', () => {
         await tick();
         expect(mockQuery).toHaveBeenCalledTimes(1);
 
-        await configService.setConfig({ sandbox: { enabledByDefault: true, allowedDomains: [], allowWrite: ['/srv/new'] } });
+        await configService.setConfig({ sandbox: { enabledByDefault: true, editWithoutAskingByDefault: false, allowedDomains: [], allowWrite: ['/srv/new'] } });
         const second = heldSession();
         const next = service.sendMessage(TEST_CONV_ID, 'Again', '/home/user', undefined, undefined, UNSANDBOXED);
         await tick();
@@ -3993,7 +3993,7 @@ describe('ClaudeCodeService', () => {
         const sent = service.sendMessage(TEST_CONV_ID, 'Hello', '/home/user', undefined, undefined, SANDBOXED);
         await tick();
 
-        await configService.setConfig({ sandbox: { enabledByDefault: true, allowedDomains: ['example.org'], allowWrite: [] } });
+        await configService.setConfig({ sandbox: { enabledByDefault: true, editWithoutAskingByDefault: false, allowedDomains: ['example.org'], allowWrite: [] } });
         const second = heldSession();
         const again = service.sendMessage(TEST_CONV_ID, 'Next', '/home/user', undefined, undefined, SANDBOXED);
         await tick();
@@ -4007,7 +4007,7 @@ describe('ClaudeCodeService', () => {
 
       it('adds the project\'s own sites and folders to a discussion in that project, and not to one in another', async () => {
         await configService.setConfig({
-          sandbox: { enabledByDefault: true, allowedDomains: ['example.com'], allowWrite: ['/srv/cache'] },
+          sandbox: { enabledByDefault: true, editWithoutAskingByDefault: false, allowedDomains: ['example.com'], allowWrite: ['/srv/cache'] },
           projectSandboxes: { '/home/user/a': { allowedDomains: ['a.example', 'example.com'], allowWrite: ['/srv/a-data'] } },
         });
         const inA = heldSession();
@@ -4121,8 +4121,8 @@ describe('ClaudeCodeService', () => {
         expect(iterator.applyFlagSettings).toHaveBeenLastCalledWith({ permissions: { allow: ['WebFetch(domain:*)'] } });
         expect((await asked as { updatedPermissions?: unknown }).updatedPermissions).toBeUndefined();
         const [grant] = service.getSessionPermissions(TEST_CONV_ID);
-        expect(grant).toMatchObject({ kind: 'rule', toolName: 'WebFetch', ruleContent: 'domain:*' });
-        expect(grant.sandboxed).toBeUndefined();
+        // Granted inside the sandbox, as all that is: leaving it asks again.
+        expect(grant).toMatchObject({ kind: 'rule', toolName: 'WebFetch', ruleContent: 'domain:*', sandboxed: true });
 
         await service.revokeSessionPermission(TEST_CONV_ID, grant.id);
         expect(iterator.applyFlagSettings).toHaveBeenLastCalledWith({ permissions: { allow: [] } });
@@ -4166,16 +4166,14 @@ describe('ClaudeCodeService', () => {
         await sent;
       });
 
-      it('starts an unsandboxed session without the mode and directories granted inside the sandbox', async () => {
+      it('starts an unsandboxed session without the directories granted inside the sandbox', async () => {
         const grants = [
-          { id: 'm', kind: 'mode', mode: 'acceptEdits', description: '', grantedAt: 1, sandboxed: true },
           { id: 'd', kind: 'directory', directory: '/home/user', description: '', grantedAt: 1, sandboxed: true },
         ];
         await service.seedSessionPermissions(TEST_CONV_ID, grants);
         const out = heldSession();
         const sent = service.sendMessage(TEST_CONV_ID, 'Hello', '/home/user/project', undefined, undefined, UNSANDBOXED);
         await tick();
-        expect(out.captured.options).not.toHaveProperty('permissionMode');
         expect(out.captured.options).not.toHaveProperty('additionalDirectories');
 
         // Back in the sandbox: started again, with them.
@@ -4183,7 +4181,7 @@ describe('ClaudeCodeService', () => {
         const again = service.sendMessage(TEST_CONV_ID, 'Next', '/home/user/project', undefined, undefined, SANDBOXED);
         await tick();
         expect(mockQuery).toHaveBeenCalledTimes(2);
-        expect(inside.captured.options).toMatchObject({ permissionMode: 'acceptEdits', additionalDirectories: ['/home/user'] });
+        expect(inside.captured.options).toMatchObject({ additionalDirectories: ['/home/user'] });
         out.release();
         inside.release();
         await Promise.all([sent.catch(() => {}), again.catch(() => {})]);
@@ -4258,15 +4256,70 @@ describe('ClaudeCodeService', () => {
       await sent;
     });
 
-    it('puts the session back in the default mode when its mode grant is revoked', async () => {
-      const { iterator, release, sent } = await start();
-      await service.seedSessionPermissions(TEST_CONV_ID, [{ id: 'm', kind: 'mode', mode: 'acceptEdits', description: '', grantedAt: 1 }]);
+    describe('editing without asking', () => {
+      const SETTINGS: DiscussionSettings = { model: '', effortLevel: 'high', thinkingMode: 'auto', sandboxed: false, editWithoutAsking: false };
+      const tick = () => new Promise((resolve) => setTimeout(resolve, 20));
 
-      await service.revokeSessionPermission(TEST_CONV_ID, 'm');
+      it("starts a session in Claude Code's acceptEdits when the discussion edits without asking, and in its default mode otherwise", async () => {
+        const editing = heldSession();
+        const sent = service.sendMessage(TEST_CONV_ID, 'Hello', '/home/user', undefined, undefined, { ...SETTINGS, editWithoutAsking: true });
+        await tick();
+        expect(editing.captured.options).toMatchObject({ permissionMode: 'acceptEdits' });
+        expect(editing.captured.options).not.toHaveProperty('allowDangerouslySkipPermissions');
+        editing.release();
+        await sent;
 
-      expect(iterator.setPermissionMode).toHaveBeenCalledWith('default');
-      release();
-      await sent;
+        const asking = heldSession();
+        const other = service.sendMessage('other-conversation', 'Hello', '/home/user', undefined, undefined, SETTINGS);
+        await tick();
+        expect(asking.captured.options).not.toHaveProperty('permissionMode');
+        asking.release();
+        await other;
+      });
+
+      it('switches the running session at once, while an approval waits too, and only when it changes', async () => {
+        const { iterator, release } = heldSession();
+        const sent = service.sendMessage(TEST_CONV_ID, 'Hello', '/home/user', undefined, undefined, SETTINGS);
+        await tick();
+
+        await service.setEditWithoutAsking(TEST_CONV_ID, true);
+        await service.setEditWithoutAsking(TEST_CONV_ID, true);
+        await service.setEditWithoutAsking(TEST_CONV_ID, false);
+
+        expect(iterator.setPermissionMode.mock.calls).toEqual([['acceptEdits'], ['default']]);
+        release();
+        await sent;
+      });
+
+      it("follows the discussion's setting at its next message", async () => {
+        const { iterator, release } = heldSession();
+        const sent = service.sendMessage(TEST_CONV_ID, 'Hello', '/home/user', undefined, undefined, SETTINGS);
+        await tick();
+        const next = service.sendMessage(TEST_CONV_ID, 'Next', '/home/user', undefined, undefined, { ...SETTINGS, editWithoutAsking: true });
+        await tick();
+
+        expect(iterator.setPermissionMode).toHaveBeenCalledWith('acceptEdits');
+        expect(mockQuery).toHaveBeenCalledTimes(1);
+        release();
+        await Promise.all([sent, next]);
+      });
+
+      it('tells the renderer the mode Claude Code reports', async () => {
+        mockQuery.mockImplementation(() => ({
+          [Symbol.asyncIterator]: async function* () {
+            yield { type: 'system', subtype: 'init', session_id: 'session-a', slash_commands: [], permissionMode: 'default' };
+            yield { type: 'system', subtype: 'status', status: null, permissionMode: 'acceptEdits', session_id: 'session-a' };
+            yield { type: 'result', subtype: 'success' };
+          },
+          interrupt: vi.fn(), supportedCommands: vi.fn().mockResolvedValue([]), supportedModels: vi.fn().mockResolvedValue([]),
+          setModel: vi.fn(), applyFlagSettings: vi.fn(), setMaxThinkingTokens: vi.fn(), setPermissionMode: vi.fn(), close: vi.fn(),
+        }));
+        await service.sendMessage(TEST_CONV_ID, 'Hello', '/home/user', undefined, undefined, SETTINGS);
+        await tick();
+
+        const reports = mockSend.mock.calls.filter((call) => call[0] === IPC_CHANNELS.CLAUDE_PERMISSION_MODE).map((call) => call.slice(1));
+        expect(reports).toEqual([[TEST_CONV_ID, 'default'], [TEST_CONV_ID, 'acceptEdits']]);
+      });
     });
 
     it('starts the session again, resuming it, before the next message after a directory is revoked', async () => {
@@ -4287,15 +4340,15 @@ describe('ClaudeCodeService', () => {
       await Promise.all([first.sent, next]);
     });
 
-    it('starts a session with the grants the discussion holds: mode, directories, then rules before the first message', async () => {
+    it('starts a session with the grants the discussion holds: directories, then rules before the first message', async () => {
       await service.seedSessionPermissions(TEST_CONV_ID, [
         { id: 'r', kind: 'rule', toolName: 'Bash', ruleContent: 'touch "(x) y"', description: '', grantedAt: 1 },
-        { id: 'm', kind: 'mode', mode: 'acceptEdits', description: '', grantedAt: 2 },
         { id: 'd', kind: 'directory', directory: '/home/other', description: '', grantedAt: 3 },
       ]);
       const { iterator, release, captured, sent } = await start();
 
-      expect(captured.options).toMatchObject({ permissionMode: 'acceptEdits', additionalDirectories: ['/home/other'] });
+      expect(captured.options).toMatchObject({ additionalDirectories: ['/home/other'] });
+      expect(captured.options).not.toHaveProperty('permissionMode');
       expect(captured.options).not.toHaveProperty('allowDangerouslySkipPermissions');
       // Never through the start's settings: a layer applyFlagSettings cannot clear.
       expect(captured.options).not.toHaveProperty('settings');

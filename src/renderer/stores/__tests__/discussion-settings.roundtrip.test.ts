@@ -96,7 +96,8 @@ const run = (
   effortLevel: DiscussionSettings['effortLevel'],
   thinkingMode: DiscussionSettings['thinkingMode'],
   sandboxed = true,
-): DiscussionSettings => ({ model, effortLevel, thinkingMode, sandboxed });
+  editWithoutAsking = false,
+): DiscussionSettings => ({ model, effortLevel, thinkingMode, sandboxed, editWithoutAsking });
 
 describe("a discussion's model, effort and thinking", () => {
   it('are not changed by what is picked in another discussion', async () => {
@@ -184,6 +185,54 @@ describe("a discussion's model, effort and thinking", () => {
   });
 });
 
+describe("a discussion's edit mode", () => {
+  let switched: [string, boolean][];
+
+  beforeEach(() => {
+    switched = [];
+    mainHandlers.set('claude:set-edit-without-asking', (_event, conversationId, on) => {
+      switched.push([conversationId as string, on as boolean]);
+    });
+  });
+
+  it('starts a new discussion on the default set in Settings, and is sent with each message', async () => {
+    await settings.setSandbox({ enabledByDefault: true, editWithoutAskingByDefault: true, allowedDomains: [], allowWrite: [] });
+    store.createNewConversation();
+    const id = await turn('hello');
+
+    expect(sends).toEqual([[id, 'hello', expect.objectContaining({ editWithoutAsking: true })]]);
+  });
+
+  it('reaches the running session at once when switched, is saved with the discussion, and leaves the default as it is', async () => {
+    store.createNewConversation();
+    const id = await turn('hello');
+
+    await store.setCurrentSettings({ editWithoutAsking: true });
+    await settle(20);
+
+    expect(switched).toEqual([[id, true]]);
+    expect(onDisk(id)).toMatchObject({ editWithoutAsking: true });
+    expect(settings.sandbox.editWithoutAskingByDefault).toBe(false);
+  });
+
+  it("follows the mode Claude Code reports, so the switch shows what is in force — but not a mode it has no position for", async () => {
+    store.createNewConversation();
+    const id = await turn('hello');
+
+    emitIpc('claude:permission-mode', id, 'acceptEdits');
+    await settle(20);
+    expect(store.settingsOf(id).editWithoutAsking).toBe(true);
+    expect(onDisk(id)).toMatchObject({ editWithoutAsking: true });
+
+    emitIpc('claude:permission-mode', id, 'plan');
+    await settle(20);
+    expect(store.settingsOf(id).editWithoutAsking).toBe(true);
+    expect(store.reportedModes.get(id)).toBe('plan');
+    // Followed, never pushed back: the report is what is in force already.
+    expect(switched).toEqual([]);
+  });
+});
+
 describe("a discussion's sandbox", () => {
   it('is its own: taking one out of it leaves the others, and the default for new ones, in it', async () => {
     await store.setCurrentSettings({ model: HAIKU, effortLevel: 'low', thinkingMode: 'auto' });
@@ -226,7 +275,7 @@ describe("a discussion's sandbox", () => {
   });
 
   it('starts a new discussion on the default, as it is set in Settings', async () => {
-    await settings.setSandbox({ enabledByDefault: false, allowedDomains: [], allowWrite: [] });
+    await settings.setSandbox({ enabledByDefault: false, editWithoutAskingByDefault: false, allowedDomains: [], allowWrite: [] });
     store.createNewConversation();
     const id = await turn('hello');
 

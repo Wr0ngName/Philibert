@@ -19,7 +19,7 @@ import {
 
 describe('cliSandboxSettings', () => {
   it('confines a sandboxed discussion with no way out, every command still asked, and no start without it', () => {
-    expect(cliSandboxSettings(true, { enabledByDefault: true, allowedDomains: ['example.com'], allowWrite: ['~/.npm'] })).toEqual({
+    expect(cliSandboxSettings(true, { enabledByDefault: true, editWithoutAskingByDefault: false, allowedDomains: ['example.com'], allowWrite: ['~/.npm'] })).toEqual({
       enabled: true,
       failIfUnavailable: true,
       allowUnsandboxedCommands: false,
@@ -30,7 +30,7 @@ describe('cliSandboxSettings', () => {
   });
 
   it('adds the project\'s own sites and folders to the app\'s, each once', () => {
-    const app = { enabledByDefault: true, allowedDomains: ['example.com'], allowWrite: ['~/.npm'] };
+    const app = { enabledByDefault: true, editWithoutAskingByDefault: false, allowedDomains: ['example.com'], allowWrite: ['~/.npm'] };
     expect(cliSandboxSettings(true, app, { allowedDomains: ['a.example', 'example.com'], allowWrite: ['/srv/a'] })).toMatchObject({
       network: { allowedDomains: ['example.com', 'a.example'] },
       filesystem: { allowWrite: ['~/.npm', '/srv/a'] },
@@ -39,7 +39,7 @@ describe('cliSandboxSettings', () => {
   });
 
   it('turns the sandbox off for an unsandboxed one, rather than leaving it to other settings', () => {
-    expect(cliSandboxSettings(false, { enabledByDefault: true, allowedDomains: ['example.com'], allowWrite: [] })).toEqual({ enabled: false });
+    expect(cliSandboxSettings(false, { enabledByDefault: true, editWithoutAskingByDefault: false, allowedDomains: ['example.com'], allowWrite: [] })).toEqual({ enabled: false });
   });
 });
 
@@ -61,14 +61,14 @@ describe('the sandbox lists', () => {
   });
 
   it('are cleaned: trimmed, once each, the invalid left out', () => {
-    expect(cleanSandboxPreferences({ enabledByDefault: true, allowedDomains: [' a.com', 'a.com', 'nope/'], allowWrite: ['/x', '/x ', 'y'] }))
-      .toEqual({ enabledByDefault: true, allowedDomains: ['a.com'], allowWrite: ['/x'] });
+    expect(cleanSandboxPreferences({ enabledByDefault: true, editWithoutAskingByDefault: false, allowedDomains: [' a.com', 'a.com', 'nope/'], allowWrite: ['/x', '/x ', 'y'] }))
+      .toEqual({ enabledByDefault: true, editWithoutAskingByDefault: false, allowedDomains: ['a.com'], allowWrite: ['/x'] });
   });
 });
 
 describe('the defaults', () => {
   it('sandbox new discussions, with nothing more allowed', () => {
-    expect(defaultSandboxPreferences()).toEqual({ enabledByDefault: true, allowedDomains: [], allowWrite: [] });
+    expect(defaultSandboxPreferences()).toEqual({ enabledByDefault: true, editWithoutAskingByDefault: false, allowedDomains: [], allowWrite: [] });
   });
 
   it('grant a host as the WebFetch domain rule the CLI opens it for', () => {

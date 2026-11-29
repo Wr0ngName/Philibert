@@ -1159,15 +1159,18 @@ export class PermissionManager {
       // where they can be taken back while the session runs. Given back with
       // the answer, the CLI kept them in its own session state, which nothing
       // can remove a rule from — revoking one in the app left it in force.
-      // The rest — rules for a settings file, a mode, directories — goes back
-      // with the answer, for the CLI to apply.
-      const forwarded = granted.filter((u) => !isSessionAllowRule(u));
+      // The rest — rules for a settings file, directories — goes back with
+      // the answer, for the CLI to apply. Never a mode: "edit without asking"
+      // is the discussion's own setting, switched in the open
+      // (DiscussionSettings.editWithoutAsking), not something an answer
+      // turns on out of sight.
+      const forwarded = granted.filter((u) => !isSessionAllowRule(u) && u.type !== 'setMode');
       if (forwarded.length > 0) result.updatedPermissions = forwarded;
 
       const wholeTools = this.wholeToolGrants(granted);
       if (response.alwaysAllow && this.sessionPermissionCache && this.conversationId) {
         const sandboxed = this.sessionGrants?.sandboxed() ?? false;
-        this.sessionPermissionCache.addPermissions(this.conversationId, granted, { sandboxed, askingTool: pending.toolName });
+        this.sessionPermissionCache.addPermissions(this.conversationId, granted, { sandboxed });
 
         // "This session" with no rule for the tool from the CLI — WebSearch,
         // WebFetch, a request whose session suggestions are only a mode or

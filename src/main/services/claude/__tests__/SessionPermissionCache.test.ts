@@ -89,16 +89,9 @@ describe('SessionPermissionCache', () => {
       expect(cache.getPermissions('c1')).toMatchObject([{ kind: 'rule', toolName: 'Read', ruleContent: '/a/**' }]);
     });
 
-    it('keeps a mode as one entry, not as the tools it lets edit', () => {
+    it('keeps no mode: "edit without asking" is the discussion\'s setting, not a grant', () => {
       cache.addPermissions('c1', [{ type: 'setMode', mode: 'acceptEdits', destination: 'session' }]);
-      expect(cache.getPermissions('c1')).toMatchObject([{ kind: 'mode', mode: 'acceptEdits' }]);
-      expect(cache.allowRules('c1', false)).toEqual([]);
-    });
-
-    it('keeps one mode: a new one replaces the one before', () => {
-      cache.addPermissions('c1', [{ type: 'setMode', mode: 'acceptEdits', destination: 'session' }]);
-      cache.addPermissions('c1', [{ type: 'setMode', mode: 'plan', destination: 'session' }]);
-      expect(cache.getPermissions('c1').filter((e) => e.kind === 'mode')).toMatchObject([{ mode: 'plan' }]);
+      expect(cache.getPermissions('c1')).toEqual([]);
     });
 
     it('keeps directories', () => {
@@ -109,12 +102,11 @@ describe('SessionPermissionCache', () => {
     it('keeps each grant once', () => {
       const updates: PermissionUpdate[] = [
         sessionRule('Bash', 'ls'),
-        { type: 'setMode', mode: 'acceptEdits', destination: 'session' },
         { type: 'addDirectories', directories: ['/a'], destination: 'session' },
       ];
       cache.addPermissions('c1', updates);
       cache.addPermissions('c1', updates);
-      expect(cache.getPermissions('c1')).toHaveLength(3);
+      expect(cache.getPermissions('c1')).toHaveLength(2);
     });
 
     it('tells the listener only when something was kept', () => {
@@ -128,10 +120,10 @@ describe('SessionPermissionCache', () => {
       expect(onChange).toHaveBeenCalledWith('c1', cache.getPermissions('c1'));
     });
 
-    it('marks a shell rule granted inside the sandbox, and no other tool\'s', () => {
+    it('marks every rule granted inside the sandbox, whatever the tool', () => {
       cache.addPermissions('c1', [sessionRule('Bash', 'ls'), sessionRule('PowerShell'), sessionRule('WebSearch')], { sandboxed: true });
       expect(cache.getPermissions('c1').map((e) => (e.kind === 'rule' ? [e.toolName, e.sandboxed ?? false] : null)))
-        .toEqual([['Bash', true], ['PowerShell', true], ['WebSearch', false]]);
+        .toEqual([['Bash', true], ['PowerShell', true], ['WebSearch', true]]);
     });
   });
 
@@ -183,56 +175,35 @@ describe('SessionPermissionCache', () => {
     });
   });
 
-  describe('grants made inside the sandbox for a shell command', () => {
-    const shellAsk = (sandboxed: boolean) => ({ sandboxed, askingTool: 'Bash' });
+  describe('grants made inside the sandbox', () => {
+    const inSandbox = (sandboxed: boolean) => ({ sandboxed });
     const broad: PermissionUpdate[] = [
-      { type: 'addRules', rules: [{ toolName: 'Bash' }], behavior: 'allow', destination: 'session' },
-      { type: 'setMode', mode: 'acceptEdits', destination: 'session' },
+      { type: 'addRules', rules: [{ toolName: 'Bash' }, { toolName: 'Write' }], behavior: 'allow', destination: 'session' },
       { type: 'addDirectories', directories: ['/home/u'], destination: 'session' },
     ];
 
-    it('are in force inside the sandbox only: the rule, the mode and the directories that came with it', () => {
-      cache.addPermissions('c1', broad, shellAsk(true));
+    it('are in force inside the sandbox only, whatever the tool: the rules and the directories', () => {
+      cache.addPermissions('c1', broad, inSandbox(true));
 
-      expect(cache.getPermissions('c1').map((e) => [e.kind, e.sandboxed])).toEqual([['rule', true], ['mode', true], ['directory', true]]);
-      expect([cache.allowRules('c1', true), cache.mode('c1', true), cache.directories('c1', true)]).toEqual([['Bash'], 'acceptEdits', ['/home/u']]);
-      expect([cache.allowRules('c1', false), cache.mode('c1', false), cache.directories('c1', false)]).toEqual([[], undefined, []]);
+      expect(cache.getPermissions('c1').map((e) => [e.kind, e.sandboxed])).toEqual([['rule', true], ['rule', true], ['directory', true]]);
+      expect([cache.allowRules('c1', true), cache.directories('c1', true)]).toEqual([['Bash', 'Write'], ['/home/u']]);
+      expect([cache.allowRules('c1', false), cache.directories('c1', false)]).toEqual([[], []]);
     });
 
     it('are in force either way when made outside the sandbox', () => {
-      cache.addPermissions('c1', broad, shellAsk(false));
+      cache.addPermissions('c1', broad, inSandbox(false));
 
-      expect([cache.allowRules('c1', false), cache.mode('c1', false), cache.directories('c1', false)]).toEqual([['Bash'], 'acceptEdits', ['/home/u']]);
-    });
-
-    it('are not tied to the sandbox when another tool asked: the sandbox does not confine it', () => {
-      cache.addPermissions('c1', broad.slice(1), { sandboxed: true, askingTool: 'Edit' });
-
-      expect([cache.mode('c1', false), cache.directories('c1', false)]).toEqual(['acceptEdits', ['/home/u']]);
+      expect([cache.allowRules('c1', false), cache.directories('c1', false)]).toEqual([['Bash', 'Write'], ['/home/u']]);
     });
 
     it('are widened, not doubled, when given again outside the sandbox', () => {
-      cache.addPermissions('c1', broad, shellAsk(true));
-      cache.addPermissions('c1', broad, shellAsk(false));
+      cache.addPermissions('c1', broad, inSandbox(true));
+      cache.addPermissions('c1', broad, inSandbox(false));
 
-      expect(cache.getPermissions('c1').filter((e) => e.kind !== 'rule').map((e) => [e.kind, e.sandboxed ?? false]))
-        .toEqual([['mode', false], ['directory', false]]);
-      cache.addPermissions('c1', broad, shellAsk(true));
-      expect(cache.getPermissions('c1').filter((e) => e.kind !== 'rule')).toHaveLength(2);
-      expect([cache.mode('c1', false), cache.directories('c1', false)]).toEqual(['acceptEdits', ['/home/u']]);
-    });
-  });
-
-  describe('mode', () => {
-    it('is the mode granted', () => {
-      cache.addPermissions('c1', [{ type: 'setMode', mode: 'acceptEdits', destination: 'session' }]);
-      expect(cache.mode('c1', false)).toBe('acceptEdits');
-    });
-
-    it('is nothing for a saved mode this SDK does not know', () => {
-      cache.seed('c1', [{ id: 'm', kind: 'mode', mode: 'someFutureMode', description: '', grantedAt: 1 }]);
-      expect(cache.getPermissions('c1')).toHaveLength(1);
-      expect(cache.mode('c1', false)).toBeUndefined();
+      expect(cache.getPermissions('c1').filter((e) => e.kind === 'directory').map((e) => e.sandboxed ?? false)).toEqual([false]);
+      cache.addPermissions('c1', broad, inSandbox(true));
+      expect(cache.getPermissions('c1').filter((e) => e.kind === 'directory')).toHaveLength(1);
+      expect(cache.directories('c1', false)).toEqual(['/home/u']);
     });
   });
 
@@ -306,14 +277,13 @@ describe('SessionPermissionCache', () => {
     it('takes saved entries in today\'s shape', () => {
       const saved: SessionPermissionEntry[] = [
         { id: 'r', kind: 'rule', toolName: 'Bash', ruleContent: 'ls', sandboxed: true, description: 'd', grantedAt: 1 },
-        { id: 'm', kind: 'mode', mode: 'acceptEdits', description: 'd', grantedAt: 2 },
         { id: 'd', kind: 'directory', directory: '/a', description: 'd', grantedAt: 3 },
       ];
       expect(cache.seed('c1', saved)).toBe(true);
       expect(cache.getPermissions('c1')).toEqual(saved);
     });
 
-    it('reads entries saved before they had a kind', () => {
+    it('reads entries saved before they had a kind, leaving out a permission mode: no grant any more', () => {
       cache.seed('c1', [
         { id: '1', toolName: 'Bash', ruleContent: 'npm test', description: 'd', grantedAt: 1 },
         { id: '2', toolName: 'mode:acceptEdits', description: 'd', grantedAt: 2 },
@@ -322,8 +292,6 @@ describe('SessionPermissionCache', () => {
       ]);
       expect(cache.getPermissions('c1')).toEqual([
         { id: '1', kind: 'rule', toolName: 'Bash', ruleContent: 'npm test', description: 'd', grantedAt: 1 },
-        { id: '2', kind: 'mode', mode: 'acceptEdits', description: 'd', grantedAt: 2 },
-        { id: '3', kind: 'mode', mode: 'bypassPermissions', description: 'd', grantedAt: 3 },
         { id: '4', kind: 'directory', directory: '/home/user/project', description: 'd', grantedAt: 4 },
       ]);
     });

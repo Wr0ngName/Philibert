@@ -331,6 +331,8 @@ interface SessionInstance {
    * SessionPermissionEntry.sandboxed).
    */
   sandboxed: boolean;
+  /** Whether the session edits without asking (DiscussionSettings.editWithoutAsking): its permission mode. */
+  editWithoutAsking: boolean;
   /**
    * The sandbox settings the CLI was started with (cliSandboxSettings) and
    * the folders it was given besides its own (additionalFolders), as JSON:
@@ -636,20 +638,33 @@ export class ClaudeCodeService {
   }
 
   /**
+   * Edit without asking, or not, in a discussion's running session, now —
+   * while an approval waits too: Claude Code takes the mode as it runs
+   * (setPermissionMode, measured on CLI 2.1.332). With no session running,
+   * nothing to do: the next one starts in the discussion's setting.
+   */
+  async setEditWithoutAsking(conversationId: string, on: boolean): Promise<void> {
+    const session = this.activeSessions.get(conversationId);
+    if (session && session.editWithoutAsking !== on) await this.applyEditMode(conversationId, session, on);
+  }
+
+  private async applyEditMode(conversationId: string, session: SessionInstance, on: boolean): Promise<void> {
+    await session.query.setPermissionMode(on ? 'acceptEdits' : 'default');
+    session.editWithoutAsking = on;
+    logger.info('Edit mode changed on the running session', { conversationId, editWithoutAsking: on });
+  }
+
+  /**
    * Take revoked grants away from the running session, each the way the CLI
-   * allows: the rules by giving the CLI the list without them, a mode by
-   * going back to the default mode, a directory by starting the session again
-   * before its next message — the CLI has no call that drops one.
+   * allows: the rules by giving the CLI the list without them, a directory by
+   * starting the session again before its next message — the CLI has no call
+   * that drops one.
    */
   private async withdrawFromSession(conversationId: string, removed: SessionPermissionEntry[]): Promise<void> {
     const session = this.activeSessions.get(conversationId);
     if (!session) return;
     if (removed.some((e) => e.kind === 'rule')) {
       await this.syncSessionGrants(conversationId);
-    }
-    if (removed.some((e) => e.kind === 'mode') && !this.sessionPermissionCache.mode(conversationId, session.sandboxed)) {
-      await session.query.setPermissionMode('default');
-      logger.info('Session mode grant revoked: back to the default mode', { conversationId });
     }
     const directories = removed.flatMap((e) => (e.kind === 'directory' ? [e.directory] : []));
     if (directories.length > 0) {
@@ -737,6 +752,7 @@ export class ClaudeCodeService {
       effortLevel: await this.configService.getEffortLevel(),
       thinkingMode: await this.configService.getThinkingMode(),
       sandboxed: (await this.configService.getSandboxPreferences()).enabledByDefault && await sandboxUsable(process.platform),
+      editWithoutAsking: (await this.configService.getSandboxPreferences()).editWithoutAskingByDefault,
     };
   }
 
@@ -964,6 +980,10 @@ export class ClaudeCodeService {
       await session.query.applyFlagSettings({ effortLevel: effort });
       logger.info('Effort changed on existing session', { conversationId, from: session.effortLevel, to: effort });
       session.effortLevel = effort;
+    }
+
+    if (session.editWithoutAsking !== settings.editWithoutAsking) {
+      await this.applyEditMode(conversationId, session, settings.editWithoutAsking);
     }
 
     if (session.thinkingMode !== settings.thinkingMode) {
@@ -1363,6 +1383,9 @@ export class ClaudeCodeService {
       onSessionIdle: () => {
         this.endStrandedTurn(conversationId, 'session reported idle');
       },
+      onPermissionMode: (mode: string) => {
+        this.send(IPC_CHANNELS.CLAUDE_PERMISSION_MODE, conversationId, mode);
+      },
       onCompacted: () => {
         // The CLI records the prompt anew: the one this session started on.
         const session = this.activeSessions.get(conversationId);
@@ -1492,7 +1515,6 @@ export class ClaudeCodeService {
 
       // The session grants the CLI takes at start: the mode and directories
       // (the rules are given once it runs, below).
-      const grantedMode = this.sessionPermissionCache.mode(conversationId, settings.sandboxed);
       const folders = additionalFolders(await this.folderSources(conversationId, workingDirectory, settings.sandboxed));
       const sandbox = await this.sandboxSettingsFor(settings, workingDirectory);
       const startKey = await this.startKeyFor(settings, workingDirectory);
@@ -1565,13 +1587,8 @@ export class ClaudeCodeService {
           ...(systemPrompt !== undefined ? { systemPrompt } : {}),
           ...(shouldResume ? { resume: resumeSessionId } : {}),
           ...(rewindPoint ? { resumeSessionAt: rewindPoint } : {}),
-          // Granted for this session in the discussion, so kept when it starts
-          // again (after a restart of the app, a change of login): the CLI's
-          // own record of them ended with its process. bypassPermissions is
-          // only taken with the flag that says it was meant.
-          ...(grantedMode
-            ? { permissionMode: grantedMode, ...(grantedMode === 'bypassPermissions' ? { allowDangerouslySkipPermissions: true } : {}) }
-            : {}),
+          // "Edit without asking": the discussion's own setting, never a grant.
+          ...(settings.editWithoutAsking ? { permissionMode: 'acceptEdits' as const } : {}),
           // The folders Claude may change besides this one: "edit without
           // asking" covers them, and the sandbox lets commands write there.
           ...(folders.length > 0 ? { additionalDirectories: folders } : {}),
@@ -1615,6 +1632,7 @@ export class ClaudeCodeService {
         authGeneration: this.authGeneration,
         systemPrompt: systemPromptChoice,
         sandboxed: settings.sandboxed,
+        editWithoutAsking: settings.editWithoutAsking,
         startKey,
       };
       this.activeSessions.set(conversationId, session);

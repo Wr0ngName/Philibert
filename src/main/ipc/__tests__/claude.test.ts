@@ -64,7 +64,7 @@ import { setupClaudeIPC } from '../claude';
 // Test conversation ID used across tests
 const TEST_CONV_ID = 'test-conv-123';
 /** The discussion's own model, effort and thinking, which every send now says. */
-const SETTINGS: DiscussionSettings = { model: 'claude-haiku-4-5-20251001', effortLevel: 'low', thinkingMode: 'disabled', sandboxed: true };
+const SETTINGS: DiscussionSettings = { model: 'claude-haiku-4-5-20251001', effortLevel: 'low', thinkingMode: 'disabled', sandboxed: true, editWithoutAsking: false };
 
 describe('Claude IPC handlers', () => {
   let handlers: Map<string, (...args: unknown[]) => unknown>;

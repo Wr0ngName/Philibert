@@ -267,6 +267,15 @@ const electronAPI: ElectronAPI = {
     revokeSessionPermission: (conversationId: string, permissionId: string) =>
       ipcRenderer.invoke(IPC_CHANNELS.CLAUDE_REVOKE_SESSION_PERMISSION, conversationId, permissionId),
 
+    setEditWithoutAsking: (conversationId: string, on: boolean) =>
+      ipcRenderer.invoke(IPC_CHANNELS.CLAUDE_SET_EDIT_WITHOUT_ASKING, conversationId, on),
+
+    onPermissionMode: (callback: (conversationId: string, mode: string) => void) => {
+      const handler = (_event: Electron.IpcRendererEvent, conversationId: string, mode: string) => callback(conversationId, mode);
+      ipcRenderer.on(IPC_CHANNELS.CLAUDE_PERMISSION_MODE, handler);
+      return () => ipcRenderer.removeListener(IPC_CHANNELS.CLAUDE_PERMISSION_MODE, handler);
+    },
+
     clearSessionPermissions: (conversationId: string) =>
       ipcRenderer.invoke(IPC_CHANNELS.CLAUDE_CLEAR_SESSION_PERMISSIONS, conversationId),
 

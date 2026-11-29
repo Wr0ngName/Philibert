@@ -14,16 +14,30 @@
 
 import type { WholeShellGrant } from './types';
 
-/** The app's sandbox settings: what new discussions start with, and what a sandboxed one may do. */
+/**
+ * The app's protection settings: what new discussions start with — sandboxed
+ * or not, editing without asking or not — the hosts sandboxed commands may
+ * reach, and the folders Claude may change besides a discussion's own.
+ */
 export interface SandboxPreferences {
   /**
    * Whether a new discussion runs its shell commands sandboxed. Changing one
    * discussion's sandbox does not change this.
    */
   enabledByDefault: boolean;
+  /**
+   * Whether a new discussion edits files without asking, in the folders
+   * Claude may change (DiscussionSettings.editWithoutAsking). Changing one
+   * discussion's does not change this.
+   */
+  editWithoutAskingByDefault: boolean;
   /** Hosts sandboxed commands may reach without asking (`example.com`, `*.npmjs.org`). */
   allowedDomains: string[];
-  /** Directories outside the working folder sandboxed commands may write (`~/.npm`). */
+  /**
+   * Folders besides a discussion's own Claude may change (`~/.npm`): its
+   * sandboxed commands may write there, and its file tools edit there
+   * without asking when it edits without asking (claude/allowedFolders).
+   */
   allowWrite: string[];
 }
 
@@ -34,7 +48,7 @@ export interface SandboxPreferences {
  * runs the commands unsandboxed in its place (failIfUnavailable).
  */
 export function defaultSandboxPreferences(): SandboxPreferences {
-  return { enabledByDefault: true, allowedDomains: [], allowWrite: [] };
+  return { enabledByDefault: true, editWithoutAskingByDefault: false, allowedDomains: [], allowWrite: [] };
 }
 
 /**
@@ -95,6 +109,7 @@ function cleanList(values: unknown, valid: (v: string) => boolean): string[] {
 export function cleanSandboxPreferences(preferences: SandboxPreferences): SandboxPreferences {
   return {
     enabledByDefault: preferences.enabledByDefault === true,
+    editWithoutAskingByDefault: preferences.editWithoutAskingByDefault === true,
     ...cleanSandboxLists(preferences),
   };
 }

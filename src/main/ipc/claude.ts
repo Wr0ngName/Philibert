@@ -23,7 +23,7 @@ import logger from '../utils/logger';
 /** A discussion's own settings, as a send carries them: every field there and known. */
 function validateDiscussionSettings(settings: unknown): asserts settings is DiscussionSettings {
   validateObject(settings, 'Discussion settings');
-  const { model, effortLevel, thinkingMode, sandboxed } = settings as Record<string, unknown>;
+  const { model, effortLevel, thinkingMode, sandboxed, editWithoutAsking } = settings as Record<string, unknown>;
   validateString(model, 'Model', { allowEmpty: true });
   if (!isEffortLevel(effortLevel)) {
     throw new ValidationError(`Unknown effort level: ${String(effortLevel)}`, 'effortLevel', ERROR_CODES.VALIDATION_TYPE_MISMATCH);
@@ -32,6 +32,7 @@ function validateDiscussionSettings(settings: unknown): asserts settings is Disc
     throw new ValidationError(`Unknown thinking mode: ${String(thinkingMode)}`, 'thinkingMode', ERROR_CODES.VALIDATION_TYPE_MISMATCH);
   }
   validateBoolean(sandboxed, 'Sandboxed');
+  validateBoolean(editWithoutAsking, 'Edit without asking');
 }
 
 /**
@@ -510,6 +511,19 @@ export function setupClaudeIPC(claudeService: ClaudeCodeService): void {
     } catch (error) {
       logger.error('Failed to revoke session permission', { error, conversationId, permissionId });
       throw new IpcError(formatErrorMessage('Failed to revoke session permission', error), IPC_CHANNELS.CLAUDE_REVOKE_SESSION_PERMISSION, ERROR_CODES.CLAUDE_PERMISSION_FAILED, error);
+    }
+  });
+
+  // Edit without asking, or not, in a discussion's running session, now
+  ipcMain.handle(IPC_CHANNELS.CLAUDE_SET_EDIT_WITHOUT_ASKING, async (_event, conversationId: string, on: boolean) => {
+    try {
+      ensureService(claudeService, 'ClaudeCodeService');
+      validateString(conversationId, 'Conversation ID');
+      validateBoolean(on, 'Edit without asking');
+      await claudeService.setEditWithoutAsking(conversationId, on);
+    } catch (error) {
+      logger.error('Failed to change the edit mode', { error, conversationId, on });
+      throw new IpcError(formatErrorMessage('Failed to change the edit mode', error), IPC_CHANNELS.CLAUDE_SET_EDIT_WITHOUT_ASKING, ERROR_CODES.CLAUDE_PERMISSION_FAILED, error);
     }
   });
 

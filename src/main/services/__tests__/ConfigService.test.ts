@@ -283,14 +283,14 @@ describe('ConfigService', () => {
       for (const platform of ['linux', 'darwin', 'win32']) {
         onPlatform(platform);
         await service.ensureInitialized();
-        expect((await service.getConfig()).sandbox).toEqual({ enabledByDefault: true, allowedDomains: [], allowWrite: [] });
+        expect((await service.getConfig()).sandbox).toEqual({ enabledByDefault: true, editWithoutAskingByDefault: false, allowedDomains: [], allowWrite: [] });
         expect((await service.getSandboxPreferences()).enabledByDefault).toBe(true);
       }
     });
 
     it('keeps a default set by the user', async () => {
       await service.ensureInitialized();
-      await service.setConfig({ sandbox: { enabledByDefault: false, allowedDomains: [], allowWrite: [] } });
+      await service.setConfig({ sandbox: { enabledByDefault: false, editWithoutAskingByDefault: false, allowedDomains: [], allowWrite: [] } });
 
       expect((await service.getSandboxPreferences()).enabledByDefault).toBe(false);
     });
@@ -314,14 +314,14 @@ describe('ConfigService', () => {
       await service.ensureInitialized();
       await service.setConfig({
         sandbox: {
-          enabledByDefault: false,
+          enabledByDefault: false, editWithoutAskingByDefault: false,
           allowedDomains: [' example.com ', 'example.com', '*.npmjs.org', 'https://evil.test/x', ''],
           allowWrite: ['~/.npm', 'relative/dir', '/srv/cache', '/srv/cache'],
         },
       });
 
       expect(mockStoreData.get('sandbox')).toEqual({
-        enabledByDefault: false,
+        enabledByDefault: false, editWithoutAskingByDefault: false,
         allowedDomains: ['example.com', '*.npmjs.org'],
         allowWrite: ['~/.npm', '/srv/cache'],
       });
@@ -332,7 +332,7 @@ describe('ConfigService', () => {
       mockStoreData.set('sandbox', { enabledByDefault: 'yes', allowedDomains: ['ok.example', 42] });
       await service.ensureInitialized();
 
-      expect(await service.getSandboxPreferences()).toEqual({ enabledByDefault: true, allowedDomains: ['ok.example'], allowWrite: [] });
+      expect(await service.getSandboxPreferences()).toEqual({ enabledByDefault: true, editWithoutAskingByDefault: false, allowedDomains: ['ok.example'], allowWrite: [] });
     });
   });
 

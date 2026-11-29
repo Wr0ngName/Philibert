@@ -76,6 +76,7 @@ export const useConversationsStore = defineStore('conversations', () => {
       effortLevel: settings.effortLevel,
       thinkingMode: settings.thinkingMode,
       sandboxed: settings.sandbox.enabledByDefault,
+      editWithoutAsking: settings.sandbox.editWithoutAskingByDefault,
     };
   }
 
@@ -87,6 +88,7 @@ export const useConversationsStore = defineStore('conversations', () => {
       effortLevel: conversation.effortLevel ?? app.effortLevel,
       thinkingMode: conversation.thinkingMode ?? app.thinkingMode,
       sandboxed: conversation.sandboxed ?? app.sandboxed,
+      editWithoutAsking: conversation.editWithoutAsking ?? app.editWithoutAsking,
     };
   }
 
@@ -1885,6 +1887,13 @@ export const useConversationsStore = defineStore('conversations', () => {
     const id = currentConversationId.value;
     if (id) {
       discussionSettings.value.set(id, { ...settingsOf(id), ...change });
+      // The edit mode reaches a running session at once — while an approval
+      // waits too — not at the next message only.
+      if (change.editWithoutAsking !== undefined) {
+        await window.electron.claude.setEditWithoutAsking(id, change.editWithoutAsking).catch((err: unknown) => {
+          logger.warn('Failed to change the edit mode of the running session', { id, error: err });
+        });
+      }
       // Saved now, not at the next turn: a restart keeps the choice.
       if (chatStore.messages.length > 0) {
         await saveCurrentConversation().catch((err) => {
@@ -1896,6 +1905,33 @@ export const useConversationsStore = defineStore('conversations', () => {
     if (change.model !== undefined) await app.setSelectedModel(change.model);
     if (change.effortLevel !== undefined) await app.setEffortLevel(change.effortLevel);
     if (change.thinkingMode !== undefined) await app.setThinkingMode(change.thinkingMode);
+  }
+
+  /**
+   * The permission mode Claude Code last reported for each discussion's
+   * running session: what its edit switch shows. A mode the switch has no
+   * position for (plan) is shown as such.
+   */
+  const reportedModes = ref<Map<string, string>>(new Map());
+
+  /**
+   * Claude Code reported the mode a discussion's session runs in. Where it
+   * is editing without asking or asking (it can change it itself — on
+   * leaving plan mode), the discussion's setting follows, so the switch
+   * never shows other than what is in force; saved with the discussion.
+   */
+  function noteReportedMode(id: string, mode: string): void {
+    reportedModes.value.set(id, mode);
+    if (mode !== 'acceptEdits' && mode !== 'default') return;
+    const on = mode === 'acceptEdits';
+    if (settingsOf(id).editWithoutAsking === on) return;
+    discussionSettings.value.set(id, { ...settingsOf(id), editWithoutAsking: on });
+    logger.info('The edit mode follows the one Claude Code reports', { id, mode });
+    if (id === currentConversationId.value && chatStore.messages.length > 0) {
+      void saveCurrentConversation().catch((err) => {
+        logger.warn('Failed to save the edit mode Claude Code reported', { id, error: err });
+      });
+    }
   }
 
   /**
@@ -2078,5 +2114,7 @@ export const useConversationsStore = defineStore('conversations', () => {
     settingsInEffect,
     setCurrentSettings,
     unsandboxedDiscussionCount,
+    reportedModes,
+    noteReportedMode,
   };
 });

@@ -219,6 +219,7 @@ const localSpeechEnabled = ref(false);
 const localSpeechModel = ref<WhisperModelId>(DEFAULT_WHISPER_MODEL);
 const localSpeechLanguage = ref(WHISPER_AUTO_LANGUAGE);
 const localSandboxDefault = ref(DEFAULT_CONFIG.sandbox.enabledByDefault);
+const localEditDefault = ref(DEFAULT_CONFIG.sandbox.editWithoutAskingByDefault);
 /** Starting new discussions unsandboxed, waiting for its confirming: what it would let through (unsandboxedByDefaultWarning). */
 const sandboxDefaultOffWarning = ref<string | null>(null);
 
@@ -493,6 +494,7 @@ function loadFromConfig(): void {
   localSpeechModel.value = saved.speechModel;
   localSpeechLanguage.value = saved.speechLanguage;
   localSandboxDefault.value = saved.sandbox.enabledByDefault;
+  localEditDefault.value = saved.sandbox.editWithoutAskingByDefault;
   sandboxDefaultOffWarning.value = null;
   localSandboxDomains.value = saved.sandbox.allowedDomains.join('\n');
   localSandboxWrite.value = saved.sandbox.allowWrite.join('\n');
@@ -548,6 +550,7 @@ async function saveSettings() {
   await settingsStore.setUsageLimitWaitDays(localUsageLimitWaitDays.value);
   await settingsStore.setSandbox({
     enabledByDefault: localSandboxDefault.value,
+    editWithoutAskingByDefault: localEditDefault.value,
     allowedDomains: sandboxListLines(localSandboxDomains.value),
     allowWrite: sandboxListLines(localSandboxWrite.value),
   });
@@ -848,10 +851,10 @@ function cancel() {
             </div>
           </div>
 
-          <!-- The shell sandbox -->
+          <!-- What Claude may change: the sandbox, the edit mode, the folders and sites -->
           <div data-testid="sandbox-settings">
             <label class="block text-sm font-medium text-surface-700 dark:text-surface-300 mb-2">
-              Shell sandbox
+              What Claude may change
             </label>
             <div class="p-3 rounded-lg border border-surface-300 dark:border-surface-600 space-y-4">
               <div class="flex items-center justify-between gap-4">
@@ -860,10 +863,9 @@ function cancel() {
                     Sandbox new discussions
                   </div>
                   <div class="text-xs text-surface-500 dark:text-surface-400 mt-1">
-                    Sandboxed, Claude's shell commands (Bash, PowerShell) can change files only inside the discussion's
-                    folder and the folders below, and reach only the sites below or those you allow when asked — the
-                    operating system enforces it. Not sandboxed, they run as you and can change anything your account
-                    can, anywhere on this computer. Each discussion can be switched in its permissions menu (the shield).
+                    Claude's shell commands (Bash, PowerShell) can change files only in the discussion's folder and the
+                    folders below, and reach only the sites below or those you allow when asked: the operating system
+                    enforces it. Not sandboxed, a command can change any of your files.
                   </div>
                   <WindowsSandboxSetup v-if="isWindows" />
                   <div
@@ -881,6 +883,26 @@ function cancel() {
                   @update:model-value="setSandboxDefault"
                 />
               </div>
+              <div class="flex items-center justify-between gap-4">
+                <div class="flex-1">
+                  <div class="text-sm font-medium text-surface-700 dark:text-surface-300">
+                    Edit without asking in new discussions
+                  </div>
+                  <div class="text-xs text-surface-500 dark:text-surface-400 mt-1">
+                    Claude changes files in the discussion's folder and the folders below without asking first; commands
+                    that move or delete files there (rm, mv, cp…) too. Outside them, it always asks first. Off, every
+                    change asks.
+                  </div>
+                </div>
+                <ToggleSwitch
+                  v-model="localEditDefault"
+                  label="Toggle editing without asking in new discussions"
+                  data-testid="edit-default-toggle"
+                />
+              </div>
+              <p class="text-xs text-surface-500 dark:text-surface-400">
+                Each discussion can change both in its permissions menu (the shield).
+              </p>
               <div
                 v-if="sandboxDefaultOffWarning"
                 role="alert"
@@ -913,6 +935,7 @@ function cancel() {
                 v-model:write="localSandboxWrite"
                 id-prefix="sandbox"
                 whose="sandboxed commands"
+                folders-label="Folders Claude may change, besides the discussion's own"
               />
               <p class="text-xs text-surface-500 dark:text-surface-400">
                 For every project. A project can add its own sites and folders, for its discussions only, in its settings.

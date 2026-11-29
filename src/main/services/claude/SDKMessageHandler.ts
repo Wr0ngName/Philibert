@@ -272,6 +272,12 @@ export interface MessageHandlerCallbacks {
    */
   onCompacted?: () => void;
   /**
+   * The permission mode the CLI runs in, as it reports it: at start (its
+   * init message) and each time it changes (a status message carrying
+   * `permissionMode` — measured on CLI 2.1.332 after setPermissionMode).
+   */
+  onPermissionMode?: (mode: string) => void;
+  /**
    * The CLI reports a turn starting — one the user sent, or one it began by
    * itself because a background task finished.
    */
@@ -1089,6 +1095,8 @@ export class SDKMessageHandler {
       slash_commands?: string[];
       tools?: string[];
       model?: string;
+      // The permission mode in force: on 'init', and on 'status' when it changed.
+      permissionMode?: string;
       // Used by both 'status' subtype (SDKStatus) and 'task_notification' subtype (task status)
       status?: string;
       // Task notification fields (SDK uses snake_case)
@@ -1229,6 +1237,10 @@ export class SDKMessageHandler {
     }
 
     if (systemMsg.subtype === 'compact_boundary') this.callbacks.onCompacted?.();
+
+    if ((systemMsg.subtype === 'init' || systemMsg.subtype === 'status') && typeof systemMsg.permissionMode === 'string') {
+      this.callbacks.onPermissionMode?.(systemMsg.permissionMode);
+    }
 
     // The CLI swapped models because a safety classifier flagged the turn.
     // Interactive Claude Code shows a "Switch to <model>?" dialog here; an

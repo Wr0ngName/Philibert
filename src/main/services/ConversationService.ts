@@ -1085,6 +1085,7 @@ export class ConversationService {
       ...(update.effortLevel !== undefined ? { effortLevel: update.effortLevel } : {}),
       ...(update.thinkingMode !== undefined ? { thinkingMode: update.thinkingMode } : {}),
       ...(update.sandboxed !== undefined ? { sandboxed: update.sandboxed } : {}),
+      ...(update.editWithoutAsking !== undefined ? { editWithoutAsking: update.editWithoutAsking } : {}),
       ...(update.executionMode !== undefined ? { executionMode: update.executionMode } : {}),
       ...(update.lastSessionUsage !== undefined ? { lastSessionUsage: update.lastSessionUsage } : {}),
       ...(update.lastReceivedAt !== undefined ? { lastReceivedAt: update.lastReceivedAt } : {}),

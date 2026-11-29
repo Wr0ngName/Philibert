@@ -1390,12 +1390,12 @@ describe('PermissionManager', () => {
       await pm.handleActionResponse({ conversationId: 'conv-1', actionId, approved: true, alwaysAllow: true, chosenScope: 'session' });
       const allowed = await result as Extract<PermissionResult, { behavior: 'allow' }>;
 
+      // Never the mode: "edit without asking" is the discussion's setting,
+      // switched in the open, not something an answer turns on.
       expect(allowed.updatedPermissions).toEqual([
         { type: 'addDirectories', directories: ['/home/u'], destination: 'session' },
-        { type: 'setMode', mode: 'acceptEdits', destination: 'session' },
       ]);
-      // And keeps them, with the whole tool the option says it allows.
-      expect(cache.mode('conv-1', false)).toBe('acceptEdits');
+      // And keeps the folder, with the whole tool the option says it allows.
       expect(cache.directories('conv-1', false)).toEqual(['/home/u']);
       expect(cache.allowRules('conv-1', false)).toEqual(['Bash']);
     });
@@ -1417,8 +1417,7 @@ describe('PermissionManager', () => {
       const allowed = await result as Extract<PermissionResult, { behavior: 'allow' }>;
 
       expect(cache.allowRules('conv-1', false)).toEqual(['Bash(npm test *)']);
-      // No mode either: the narrow option grants the command alone.
-      expect(cache.mode('conv-1', false)).toBeUndefined();
+      // Nothing else: the narrow option grants the command alone.
       expect(allowed.updatedPermissions).toBeUndefined();
     });
 
@@ -1447,22 +1446,34 @@ describe('PermissionManager', () => {
     });
 
     // Measured in the app: "Allow Bash (…/home) this session" inside the
-    // sandbox grants the CLI's acceptEdits and home folder with the rule;
-    // kept for every session, they let `touch ~/x` through unasked once the
-    // discussion left the sandbox.
-    it('ties the mode and directories a sandboxed shell grant comes with to the sandbox too', async () => {
+    // sandbox granted the home folder with the rule; kept for every session,
+    // it let `touch ~/x` through unasked once the discussion left the
+    // sandbox.
+    it('ties the directories a sandboxed shell grant comes with to the sandbox too', async () => {
       const { cache, pm, actionId } = await askWithHooks({
         sandboxed: true,
         input: { command: 'touch /home/u/x' },
-        suggestions: [
-          { type: 'addDirectories', directories: ['/home/u'], destination: 'session' },
-          { type: 'setMode', mode: 'acceptEdits', destination: 'session' },
-        ],
+        suggestions: [{ type: 'addDirectories', directories: ['/home/u'], destination: 'session' }],
       });
       await pm.handleActionResponse({ conversationId: 'conv-1', actionId, approved: true, alwaysAllow: true, chosenScope: 'session' });
 
-      expect([cache.mode('conv-1', true), cache.directories('conv-1', true)]).toEqual(['acceptEdits', ['/home/u']]);
-      expect([cache.mode('conv-1', false), cache.directories('conv-1', false), cache.allowRules('conv-1', false)]).toEqual([undefined, [], []]);
+      expect(cache.directories('conv-1', true)).toEqual(['/home/u']);
+      expect([cache.directories('conv-1', false), cache.allowRules('conv-1', false)]).toEqual([[], []]);
+    });
+
+    // Measured in the app: a Write allowed for the session inside the
+    // sandbox (/tmp/toto.test) stayed in force once the discussion left it.
+    it('ties what is granted to any tool while sandboxed to the sandbox: leaving it asks again', async () => {
+      const { cache, pm, actionId } = await askWithHooks({
+        sandboxed: true,
+        toolName: 'Write',
+        input: { file_path: '/tmp/toto.test', content: 'x' },
+        suggestions: [{ type: 'addDirectories', directories: ['/tmp'], destination: 'session' }],
+      });
+      await pm.handleActionResponse({ conversationId: 'conv-1', actionId, approved: true, alwaysAllow: true, chosenScope: 'session' });
+
+      expect([cache.directories('conv-1', true), cache.allowRules('conv-1', true)]).toEqual([['/tmp'], ['Write']]);
+      expect([cache.directories('conv-1', false), cache.allowRules('conv-1', false)]).toEqual([[], []]);
     });
 
     it('lets the approved tool run when the CLI could not be given the grant', async () => {

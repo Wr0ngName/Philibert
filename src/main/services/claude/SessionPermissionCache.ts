@@ -10,57 +10,39 @@
  *
  * - `rule` entries are given to the CLI as allow rules in its flag-settings
  *   layer, live, so that one can be taken back while the session runs;
- * - a `mode` entry is the permission mode the session runs in;
  * - `directory` entries are the session's added working directories.
+ *
+ * Not a permission mode: "edit without asking" is the discussion's own
+ * setting (DiscussionSettings.editWithoutAsking), shown and changed in the
+ * open, never a grant kept here.
  *
  * Project/global permissions are not kept here: the CLI writes them to the
  * settings files.
  */
 
-import type { PermissionMode, PermissionUpdate } from '@anthropic-ai/claude-agent-sdk';
+import type { PermissionUpdate } from '@anthropic-ai/claude-agent-sdk';
 
 import { generateId, ID_PREFIXES } from '../../../shared/id';
-import { cliRuleString, entryInForce, isAllNetworkRule, normalizeSessionEntries, SHELL_TOOLS } from '../../../shared/session-permissions';
+import { cliRuleString, entryInForce, isAllNetworkRule, normalizeSessionEntries } from '../../../shared/session-permissions';
 import type { SessionPermissionEntry } from '../../../shared/types';
 import logger from '../../utils/logger';
-
-/**
- * The SDK's permission modes, checked against its type both ways: a mode it
- * adds or drops is a compile error here.
- */
-const PERMISSION_MODES = {
-	default: true,
-	acceptEdits: true,
-	bypassPermissions: true,
-	plan: true,
-	dontAsk: true,
-	auto: true,
-} satisfies Record<PermissionMode, true>;
-
-function isPermissionMode(mode: string): mode is PermissionMode {
-	return Object.hasOwn(PERMISSION_MODES, mode);
-}
 
 type PermissionChangeCallback = (conversationId: string, permissions: SessionPermissionEntry[]) => void;
 
 /** How the session ran when something was granted, and for which tool's ask. */
 export interface RuleGrantOptions {
 	/**
-	 * The session ran sandboxed. A shell rule granted then is marked so, and
-	 * so is all that is granted in answer to a shell command's ask — its mode
-	 * and directories (`askingTool`): each is in force inside the sandbox only
-	 * (SessionPermissionEntry.sandboxed). Other tools' rules, and what other
-	 * tools' asks grant, are not marked: the sandbox confines shell commands
-	 * only.
+	 * The session ran sandboxed. Whatever is granted then — a rule for any
+	 * tool, a directory — is marked so, and is in force inside the sandbox
+	 * only (SessionPermissionEntry.sandboxed): leaving the sandbox asks again
+	 * for all that was allowed in it.
 	 */
 	sandboxed?: boolean;
-	/** The tool whose ask the grant answers. */
-	askingTool?: string;
 }
 
-/** Whether a mode or directory granted with these options is the sandbox's only. */
+/** Whether what is granted with these options is the sandbox's only. */
 function sandboxOnly(options: RuleGrantOptions): boolean {
-	return options.sandboxed === true && !!options.askingTool && SHELL_TOOLS.has(options.askingTool);
+	return options.sandboxed === true;
 }
 
 export class SessionPermissionCache {
@@ -76,7 +58,8 @@ export class SessionPermissionCache {
 
 	/**
 	 * Keep what a "for this session" answer granted: the session-scoped
-	 * updates among `updates` — allow rules, a permission mode, directories.
+	 * updates among `updates` — allow rules and directories. A permission
+	 * mode among them is not kept: see the class's comment.
 	 * Updates for a settings file are the CLI's to write, and removals and
 	 * deny rules grant nothing; none of those is kept.
 	 */
@@ -91,8 +74,6 @@ export class SessionPermissionCache {
 				for (const rule of update.rules) {
 					changed = this.pushRule(conversationId, entries, rule.toolName, rule.ruleContent, options) || changed;
 				}
-			} else if (update.type === 'setMode') {
-				changed = this.pushMode(conversationId, entries, update.mode, sandboxOnly(options)) || changed;
 			} else if (update.type === 'addDirectories') {
 				for (const directory of update.directories) {
 					changed = this.pushDirectory(conversationId, entries, directory, sandboxOnly(options)) || changed;
@@ -125,7 +106,7 @@ export class SessionPermissionCache {
 		options: RuleGrantOptions,
 	): boolean {
 		const content = ruleContent || undefined;
-		const sandboxed = options.sandboxed === true && SHELL_TOOLS.has(toolName);
+		const sandboxed = sandboxOnly(options);
 		const isDuplicate = entries.some((e) => e.kind === 'rule'
 			&& e.toolName === toolName && e.ruleContent === content && (e.sandboxed === true) === sandboxed);
 		if (isDuplicate) return false;
@@ -151,30 +132,6 @@ export class SessionPermissionCache {
 			sandboxed,
 			permissionId: entry.id,
 		});
-		return true;
-	}
-
-	/**
-	 * One mode at a time: a new one replaces the one before — unless it is the
-	 * same mode, already in force at least as widely (sandbox only, or not).
-	 */
-	private pushMode(conversationId: string, entries: SessionPermissionEntry[], mode: string, sandboxed: boolean): boolean {
-		const existing = entries.findIndex((e) => e.kind === 'mode');
-		if (existing !== -1) {
-			const current = entries[existing];
-			if (current.kind === 'mode' && current.mode === mode && (!current.sandboxed || sandboxed)) return false;
-			entries.splice(existing, 1);
-		}
-		const entry: SessionPermissionEntry = {
-			id: generateId(ID_PREFIXES.ACTION),
-			kind: 'mode',
-			mode,
-			...(sandboxed ? { sandboxed: true } : {}),
-			description: `Mode: ${mode} for this session`,
-			grantedAt: Date.now(),
-		};
-		entries.push(entry);
-		logger.info('Session permission cached (mode)', { conversationId, mode, sandboxed, permissionId: entry.id });
 		return true;
 	}
 
@@ -205,16 +162,6 @@ export class SessionPermissionCache {
 	allowRules(conversationId: string, sandboxed: boolean): string[] {
 		return this.inForce(conversationId, sandboxed)
 			.flatMap((e) => (e.kind === 'rule' ? [cliRuleString(e.toolName, e.ruleContent)] : []));
-	}
-
-	/**
-	 * The permission mode granted for a session that runs sandboxed or not, if
-	 * one was — and is one this SDK knows: a saved mode it does not is not
-	 * passed on.
-	 */
-	mode(conversationId: string, sandboxed: boolean): PermissionMode | undefined {
-		const entry = this.inForce(conversationId, sandboxed).find((e) => e.kind === 'mode');
-		return entry?.kind === 'mode' && isPermissionMode(entry.mode) ? entry.mode : undefined;
 	}
 
 	/** The directories added to a session that runs sandboxed or not. */

@@ -1,8 +1,8 @@
 <script setup lang="ts">
 /**
- * The sandbox's two lists as typed, one entry a line: the sites sandboxed
- * commands may reach without asking, and the other folders they may write
- * to. What the sandbox would not take is said under its box, and not saved
+ * The two lists as typed, one entry a line: the sites sandboxed commands
+ * may reach without asking, and the folders Claude may change besides a
+ * discussion's own (claude/allowedFolders). What the sandbox would not take is said under its box, and not saved
  * (@shared/sandbox cleans it out).
  *
  * The app's lists in Settings, and a project's own in its settings, which
@@ -18,6 +18,8 @@ const props = defineProps<{
   idPrefix: string;
   /** For whom: "sandboxed commands", "this project's sandboxed commands". */
   whose: string;
+  /** The folders' box's label. */
+  foldersLabel: string;
 }>();
 
 const domains = defineModel<string>('domains', { required: true });
@@ -66,7 +68,7 @@ const writeId = computed(() => `${props.idPrefix}-write`);
       :for="writeId"
       class="block text-sm text-surface-700 dark:text-surface-300 mb-1"
     >
-      Other folders {{ whose }} may write to
+      {{ foldersLabel }}
     </label>
     <textarea
       :id="writeId"
@@ -77,7 +79,8 @@ const writeId = computed(() => `${props.idPrefix}-write`);
       @blur="emit('commit')"
     />
     <div class="text-xs text-surface-500 dark:text-surface-400 mt-1">
-      One a line: an absolute path, or one starting with <code>~/</code>. It must exist already.
+      One a line: an absolute path, or one starting with <code>~/</code>. It must exist already. Sandboxed commands
+      may write there, and Claude edits there as in the discussion's own folder.
     </div>
     <div
       v-if="invalidWrite.length > 0"

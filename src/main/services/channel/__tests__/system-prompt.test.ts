@@ -84,6 +84,7 @@ const FOLDERS = { additional: ['/srv/cache', '/home/user/notes'], allowed: ['/wo
 async function startWith(
   systemPrompt: SystemPromptChoice,
   sandbox: Record<string, unknown> = cliSandboxSettings(false, defaultSandboxPreferences()),
+  editWithoutAsking = false,
 ): Promise<string[]> {
   session = new ChannelSession({
     conversationId: CONVERSATION,
@@ -100,6 +101,7 @@ async function startWith(
     systemPrompt,
     sandbox,
     folders: FOLDERS,
+    editWithoutAsking,
   });
   await session.start();
   expect(spawnPty).toHaveBeenCalledTimes(1);
@@ -116,7 +118,7 @@ describe('a channel session starts the CLI', () => {
   };
 
   it('under the discussion\'s sandbox and the file protection, given in the flag-settings layer', async () => {
-    const sandbox = cliSandboxSettings(true, { enabledByDefault: true, allowedDomains: ['example.com'], allowWrite: ['/srv/cache'] });
+    const sandbox = cliSandboxSettings(true, { enabledByDefault: true, editWithoutAskingByDefault: false, allowedDomains: ['example.com'], allowWrite: ['/srv/cache'] });
     const args = await startWith({ claudeCodePrompt: true, instructions: '' }, sandbox);
 
     const settingsFile = args[args.indexOf('--settings') + 1];
@@ -139,6 +141,15 @@ describe('a channel session starts the CLI', () => {
 
     const settingsFile = args[args.indexOf('--settings') + 1];
     expect(JSON.parse(fs.readFileSync(settingsFile, 'utf-8'))).toEqual({ sandbox: { enabled: false }, hooks: PROTECTION });
+  });
+
+  it('editing without asking when the discussion does, and not otherwise', async () => {
+    const editing = await startWith({ claudeCodePrompt: true, instructions: '' }, undefined, true);
+    expect(editing.slice(editing.indexOf('--permission-mode'), editing.indexOf('--permission-mode') + 2)).toEqual(['--permission-mode', 'acceptEdits']);
+    await session?.stop();
+    spawnPty.mockClear();
+
+    expect(await startWith({ claudeCodePrompt: true, instructions: '' })).not.toContain('--permission-mode');
   });
 
   it('with the folders Claude may change besides its own, and all of them for the protection hook', async () => {

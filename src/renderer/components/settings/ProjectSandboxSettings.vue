@@ -56,7 +56,7 @@ async function save(): Promise<void> {
     data-testid="project-sandbox-settings"
   >
     <h3 class="text-sm font-medium text-surface-700 dark:text-surface-300 mb-2">
-      Shell sandbox
+      What Claude may change
     </h3>
     <p
       v-if="error"
@@ -67,14 +67,15 @@ async function save(): Promise<void> {
     </p>
     <div class="p-3 rounded-lg border border-surface-300 dark:border-surface-600 space-y-4">
       <p class="text-xs text-surface-500 dark:text-surface-400">
-        Added to the sites and folders in Settings, for this project's sandboxed discussions only: a discussion in
-        another project does not get them. A sandboxed discussion can always write inside its own project folder.
+        Added to the sites and folders in Settings, for this project's discussions only: a discussion in another
+        project does not get them. Claude can always change files inside the project's own folder.
       </p>
       <SandboxListFields
         v-model:domains="domains"
         v-model:write="write"
         id-prefix="project-sandbox"
         whose="this project's sandboxed commands"
+        folders-label="Folders Claude may change in this project's discussions, besides the project's own"
         @commit="save"
       />
     </div>

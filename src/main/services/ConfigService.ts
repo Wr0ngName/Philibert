@@ -216,6 +216,9 @@ export class ConfigService {
     const list = (v: unknown, d: string[]) => (Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : d);
     return cleanSandboxPreferences({
       enabledByDefault: typeof s.enabledByDefault === 'boolean' ? s.enabledByDefault : fallback.enabledByDefault,
+      editWithoutAskingByDefault: typeof s.editWithoutAskingByDefault === 'boolean'
+        ? s.editWithoutAskingByDefault
+        : fallback.editWithoutAskingByDefault,
       allowedDomains: list(s.allowedDomains, fallback.allowedDomains),
       allowWrite: list(s.allowWrite, fallback.allowWrite),
     });

@@ -245,6 +245,10 @@ export interface ElectronAPI {
     seedSessionPermissions: (conversationId: string, entries: SessionPermissionEntry[]) => Promise<void>;
     /** Listen for a discussion's session schedules, as each of its turns ends */
     onSessionSchedules: (callback: (conversationId: string, schedules: SessionSchedule[]) => void) => () => void;
+    /** Edit without asking, or not, in a discussion's running session, now (DiscussionSettings.editWithoutAsking) */
+    setEditWithoutAsking: (conversationId: string, on: boolean) => Promise<void>;
+    /** Listen for the permission mode Claude Code reports a discussion's session runs in */
+    onPermissionMode: (callback: (conversationId: string, mode: string) => void) => () => void;
     /** Listen for session permission changes */
     onSessionPermissionsChanged: (callback: (conversationId: string, permissions: SessionPermissionEntry[]) => void) => () => void;
     /** Allow rules and directories from the project's settings files */
