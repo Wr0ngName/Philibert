@@ -16,6 +16,7 @@ import {
   parseAskUserQuestionEntries,
   type AskUserQuestionResultPayload,
 } from '../../../shared/ask-user-question';
+import { grantLabel } from '../../../shared/grant-label';
 import { generateId, ID_PREFIXES } from '../../../shared/id';
 import { ALL_NETWORK_RULE_CONTENT, networkRuleContent, SANDBOX_NETWORK_TOOL } from '../../../shared/sandbox';
 import { SHELL_TOOLS } from '../../../shared/session-permissions';
@@ -39,7 +40,6 @@ import type ConfigService from '../ConfigService';
 import type { SessionPermissionCache } from './SessionPermissionCache';
 import type { CanUseToolRequest } from './can-use-tool-requests';
 import { FILE_WRITE_TOOLS } from './file-protection';
-import { grantLabel } from './grant-label';
 import { parseGenericToolInput, buildGenericToolDescription } from './tool-input-parser';
 
 

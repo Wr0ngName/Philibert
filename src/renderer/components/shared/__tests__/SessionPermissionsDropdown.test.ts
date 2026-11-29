@@ -76,19 +76,18 @@ describe('SessionPermissionsDropdown project permissions', () => {
     expect(wrapper.find('[data-testid="session-permissions-heading"]').exists()).toBe(true);
     expect(wrapper.find('[data-testid="project-permissions-heading"]').exists()).toBe(true);
     const rows = wrapper.findAll('[data-testid="project-permission"]');
+    // Each in the approval card's sentence for it.
     expect(rows.map(r => r.text())).toEqual([
-      expect.stringContaining('Bash'),
-      expect.stringContaining('Write'),
+      expect.stringContaining('Allow the command "npm test" in every discussion of this project'),
+      expect.stringContaining('Allow writing files in the folders Claude may change in every discussion of this project'),
     ]);
-    expect(rows[0].text()).toContain('npm test');
-    expect(rows[1].text()).toContain('Any use of this tool');
     expect(rows[1].text()).toContain('shared, read-only');
   });
 
   it('counts session and project permissions in the badge', async () => {
     const wrapper = await mountOpen();
 
-    expect(wrapper.find('button').attributes('title')).toBe('3 permissions active');
+    expect(wrapper.find('button').attributes('title')).toBe('Sandboxed, asking before every edit — 3 permissions in force');
   });
 
   it('offers revoke only for entries in the local settings file', async () => {
@@ -168,10 +167,13 @@ describe('SessionPermissionsDropdown sandbox', () => {
 
   /** The shells allowed whole by a saved rule (main: ProjectPermissionService.wholeShellGrants). */
   let getWholeShellGrants: ReturnType<typeof vi.fn>;
+  /** The running session's edit mode, switched (main: ClaudeCodeService.setEditWithoutAsking). */
+  let setEditWithoutAsking: ReturnType<typeof vi.fn>;
 
   beforeEach(() => {
     setActivePinia(createPinia());
     getWholeShellGrants = vi.fn().mockResolvedValue([]);
+    setEditWithoutAsking = vi.fn().mockResolvedValue(undefined);
     (globalThis as unknown as { window: Record<string, unknown> }).window.electron = {
       claude: {
         getSessionPermissions: vi.fn().mockResolvedValue([SHELL_IN_SANDBOX, SHELL_UNRESTRICTED, SESSION_GRANT, MODE_IN_SANDBOX]),
@@ -179,6 +181,7 @@ describe('SessionPermissionsDropdown sandbox', () => {
         getProjectPermissions: vi.fn().mockResolvedValue([]),
         revokeProjectPermission: vi.fn(),
         getWholeShellGrants,
+        setEditWithoutAsking,
       },
       config: { set: vi.fn().mockResolvedValue(undefined) },
       files: { onChange: vi.fn(() => () => {}) },
@@ -195,7 +198,7 @@ describe('SessionPermissionsDropdown sandbox', () => {
     const wrapper = await mountOpen();
 
     expect(wrapper.get('[data-testid="sandbox-toggle"]').attributes('aria-checked')).toBe('true');
-    expect(reaches(wrapper)).toEqual(['sandboxed', 'sandboxed']);
+    expect(reaches(wrapper)).toEqual(['in the sandbox', 'in the sandbox']);
     expect(wrapper.get('[data-testid="permissions-shield"]').classes()).not.toContain('text-red-500');
   });
 
@@ -210,15 +213,15 @@ describe('SessionPermissionsDropdown sandbox', () => {
     expect(window.electron.config.set).not.toHaveBeenCalled();
   });
 
-  it('out of the sandbox, marks a grant made inside it inactive and one made outside it unrestricted, and the shield red', async () => {
+  it('out of the sandbox, marks a grant made inside it stopped and one made outside it as reaching anywhere, and the shield red', async () => {
     const wrapper = await mountOpen();
 
     await wrapper.get('[data-testid="sandbox-toggle"]').trigger('click');
     await flushPromises();
 
-    expect(reaches(wrapper)).toEqual(['inactive', 'unrestricted', 'inactive']);
+    expect(reaches(wrapper)).toEqual(['stopped', 'anywhere', 'stopped']);
     expect(wrapper.get('[data-testid="permissions-shield"]').classes()).toContain('text-red-500');
-    expect(wrapper.get('[data-testid="permissions-shield"]').attributes('title')).toContain('not sandboxed');
+    expect(wrapper.get('[data-testid="permissions-shield"]').attributes('title')).toContain('Not sandboxed');
   });
 
   describe('leaving it while a shell is allowed whole', () => {
@@ -282,6 +285,42 @@ describe('SessionPermissionsDropdown sandbox', () => {
     });
   });
 
+  describe('its edit mode', () => {
+    const shield = (wrapper: ReturnType<typeof mount>) => wrapper.get('[data-testid="permissions-shield"]');
+
+    it('is a switch right by the sandbox, off by default: every change asks', async () => {
+      const wrapper = await mountOpen();
+
+      expect(wrapper.get('[data-testid="edit-toggle"]').attributes('aria-checked')).toBe('false');
+      expect(wrapper.get('[data-testid="edit-summary"]').text()).toBe('Every change to a file asks first.');
+      expect(shield(wrapper).attributes('data-state')).toBe('protected');
+      expect(shield(wrapper).classes()).toContain('text-emerald-600');
+    });
+
+    it('switches the running session at once, says what it lets through, and turns the shield amber with a pulse', async () => {
+      const wrapper = await mountOpen();
+
+      await wrapper.get('[data-testid="edit-toggle"]').trigger('click');
+      await flushPromises();
+      await new Promise((resolve) => requestAnimationFrame(() => resolve(null)));
+      await flushPromises();
+
+      expect(setEditWithoutAsking).toHaveBeenCalledWith('conv-1', true);
+      expect(useConversationsStore().settingsOf('conv-1').editWithoutAsking).toBe(true);
+      expect(wrapper.get('[data-testid="edit-summary"]').text()).toContain('commands like rm, mv, cp there too. Outside them, it asks.');
+      expect(shield(wrapper).attributes('data-state')).toBe('editing');
+      expect(shield(wrapper).classes()).toContain('text-amber-500');
+      expect(shield(wrapper).find('svg').classes()).toContain('shield-pulse');
+    });
+
+    it('says when Claude Code is planning, a mode the switch has no position for', async () => {
+      useConversationsStore().noteReportedMode('conv-1', 'plan');
+      const wrapper = await mountOpen();
+
+      expect(wrapper.get('[data-testid="edit-other-mode"]').text()).toBe('Claude Code is planning: it changes nothing until you approve its plan.');
+    });
+  });
+
   describe('on Windows', () => {
     /** On Windows, with the sandbox's setup as `windowsStatus` says; the sandbox API faked. */
     function onWindows(installed: boolean | null, available: boolean | null = true) {
@@ -297,6 +336,10 @@ describe('SessionPermissionsDropdown sandbox', () => {
 
     const setup = (wrapper: ReturnType<typeof mount>) => wrapper.find('[data-testid="windows-sandbox-setup"]');
 
+    /** The sandbox's own lines: not the edit mode's, below it. */
+    const sandboxLines = (wrapper: ReturnType<typeof mount>) =>
+      wrapper.get('[data-testid="sandbox-section"]').findAll('p:not([data-testid^="edit-"])').map((p) => p.text());
+
     /** The switch's state: on or off, and whether it can be changed. */
     const toggle = (wrapper: ReturnType<typeof mount>) => {
       const element = wrapper.get('[data-testid="sandbox-toggle"]');
@@ -309,7 +352,7 @@ describe('SessionPermissionsDropdown sandbox', () => {
       const wrapper = await mountOpen();
 
       expect(toggle(wrapper)).toEqual({ on: false, disabled: true });
-      expect(wrapper.get('[data-testid="sandbox-section"]').findAll('p').map((p) => p.text())).toEqual([
+      expect(sandboxLines(wrapper)).toEqual([
         'Sandbox not set up on this computer. Commands Claude runs can change any of your files: check each one before you allow it.',
       ]);
 
@@ -341,8 +384,7 @@ describe('SessionPermissionsDropdown sandbox', () => {
       const toggle = wrapper.get('[data-testid="sandbox-toggle"]');
       expect(toggle.attributes('aria-checked')).toBe('false');
       expect(toggle.attributes('disabled')).toBeDefined();
-      const section = wrapper.get('[data-testid="sandbox-section"]');
-      expect(section.findAll('p').map((p) => p.text())).toEqual([
+      expect(sandboxLines(wrapper)).toEqual([
         'Sandbox not available on this computer. Commands Claude runs can change any of your files: check each one before you allow it.',
       ]);
       expect(setup(wrapper).exists()).toBe(false);

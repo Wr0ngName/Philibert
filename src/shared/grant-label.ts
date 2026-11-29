@@ -1,7 +1,8 @@
 /**
  * What an approval card's option says it allows, written from exactly what
  * it grants: the permission updates the answer will carry
- * (PermissionManager.optionUpdates). Built from the grant, not beside it, so
+ * (claude/PermissionManager.optionUpdates) — and what a permission in force
+ * allows, as the permissions menu lists it (ruleSentence, folderSentence). Built from the grant, not beside it, so
  * an option cannot say less than it does — the card once said "Allow Write
  * (/tmp) this session" and turned on a mode that let `rm` run unasked.
  *
@@ -13,9 +14,9 @@
 
 import type { PermissionUpdate } from '@anthropic-ai/claude-agent-sdk';
 
-import { ALL_NETWORK_RULE_CONTENT } from '../../../shared/sandbox';
-import { SHELL_TOOLS } from '../../../shared/session-permissions';
-import type { PermissionScope } from '../../../shared/types';
+import { ALL_NETWORK_RULE_CONTENT } from './sandbox';
+import { SHELL_TOOLS } from './session-permissions';
+import type { PermissionScope } from './types';
 
 /**
  * A path in one form, whichever form it came in: as a tool takes it
@@ -185,4 +186,14 @@ export function grantLabel(updates: PermissionUpdate[], scope: PermissionScope, 
   const head = `${grantPhrase(main.rules, main.directories, input) || 'this'} ${whereText(scope)}`;
   const sentence = [head, ...extras].join(', and ');
   return sentence.startsWith('add ') ? `${sentence[0].toUpperCase()}${sentence.slice(1)}` : `Allow ${sentence}`;
+}
+
+/** What an allow rule in force lets through, as the permissions menu lists it: the card's sentence for it. */
+export function ruleSentence(rule: Rule, scope: PermissionScope): string {
+  return `Allow ${rulePhrase(rule)} ${whereText(scope)}`;
+}
+
+/** A folder Claude may change, as the permissions menu lists it. */
+export function folderSentence(folder: string, scope: PermissionScope): string {
+  return `Claude may change files in ${comparablePath(folder)} ${whereText(scope)}`;
 }

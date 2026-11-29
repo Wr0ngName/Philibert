@@ -94,13 +94,3 @@ export function isAllNetworkRule(rule: { toolName: string; ruleContent?: string 
   return rule.toolName === 'WebFetch' && rule.ruleContent === ALL_NETWORK_RULE_CONTENT;
 }
 
-/** What the permissions list names an entry by. */
-export function sessionEntryTitle(entry: SessionPermissionEntry): string {
-  switch (entry.kind) {
-    case 'rule':
-      if (isAllNetworkRule(entry)) return 'All network access';
-      return entry.ruleContent ? `${entry.toolName} (${entry.ruleContent})` : entry.toolName;
-    case 'directory':
-      return `Directory: ${entry.directory}`;
-  }
-}

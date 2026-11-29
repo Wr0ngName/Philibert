@@ -13,7 +13,7 @@ import type { ProjectPermissionEntry } from '@shared/types';
 
 import { useMcpStore } from '../../stores/mcp';
 import { logger } from '../../utils/logger';
-import { projectEntryDetail, projectEntrySourceLabel, projectEntryTitle } from '../../utils/project-permissions';
+import { projectEntrySentence, projectEntrySourceLabel } from '../../utils/project-permissions';
 import Button from '../shared/Button.vue';
 
 const mcpStore = useMcpStore();
@@ -92,14 +92,8 @@ watch(() => mcpStore.projectDir, load);
         class="project-permission flex items-center justify-between gap-3 px-3 py-2 rounded-lg border border-surface-300 dark:border-surface-600"
       >
         <div class="min-w-0">
-          <div class="text-sm font-medium text-surface-800 dark:text-surface-200">
-            {{ projectEntryTitle(entry) }}
-          </div>
-          <div
-            class="text-xs text-surface-500 dark:text-surface-400 truncate"
-            :title="projectEntryDetail(entry)"
-          >
-            {{ projectEntryDetail(entry) }}
+          <div class="text-sm text-surface-800 dark:text-surface-200">
+            {{ projectEntrySentence(entry) }}
           </div>
           <div class="text-[11px] text-surface-400 dark:text-surface-500 truncate">
             {{ projectEntrySourceLabel(entry) }}

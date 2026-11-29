@@ -3,17 +3,14 @@
  * permissions dropdown, and Settings → Project.
  */
 
+import { folderSentence, ruleSentence } from '@shared/grant-label';
 import type { ProjectPermissionEntry } from '@shared/types';
 
-/** Main line for a project entry: the tool, or "Directory". */
-export function projectEntryTitle(entry: ProjectPermissionEntry): string {
-  return entry.kind === 'directory' ? 'Directory' : entry.toolName ?? entry.value;
-}
-
-/** Second line for a project entry: what the rule or directory covers. */
-export function projectEntryDetail(entry: ProjectPermissionEntry): string {
-  if (entry.kind === 'directory') return entry.value;
-  return entry.ruleContent ?? 'Any use of this tool';
+/** A project entry in the approval card's sentence for it (@shared/grant-label). */
+export function projectEntrySentence(entry: ProjectPermissionEntry): string {
+  return entry.kind === 'rule'
+    ? ruleSentence({ toolName: entry.toolName ?? entry.value, ...(entry.ruleContent ? { ruleContent: entry.ruleContent } : {}) }, 'project')
+    : folderSentence(entry.value, 'project');
 }
 
 /** Which file it is kept in: the local one can be revoked, the shared one is read-only. */

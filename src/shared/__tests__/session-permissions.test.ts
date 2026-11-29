@@ -1,6 +1,7 @@
 import { describe, it, expect } from 'vitest';
 
-import { cliRuleString, entryInForce, normalizeSessionEntry, sessionEntryTitle } from '../session-permissions';
+import { folderSentence, ruleSentence } from '../grant-label';
+import { cliRuleString, entryInForce, normalizeSessionEntry } from '../session-permissions';
 import type { SessionPermissionEntry } from '../types';
 
 describe('cliRuleString', () => {
@@ -63,15 +64,17 @@ describe('entryInForce', () => {
   });
 });
 
-describe('sessionEntryTitle', () => {
+describe('a permission in force, in the approval card\'s sentence for it', () => {
   it('names each kind', () => {
-    expect(sessionEntryTitle({ id: 'a', kind: 'rule', toolName: 'Bash', ruleContent: 'ls', description: '', grantedAt: 0 })).toBe('Bash (ls)');
-    expect(sessionEntryTitle({ id: 'b', kind: 'rule', toolName: 'WebSearch', description: '', grantedAt: 0 })).toBe('WebSearch');
-    expect(sessionEntryTitle({ id: 'd', kind: 'directory', directory: '/a', description: '', grantedAt: 0 })).toBe('Directory: /a');
+    expect(ruleSentence({ toolName: 'Bash', ruleContent: 'ls' }, 'session')).toBe('Allow the command "ls" in this discussion');
+    expect(ruleSentence({ toolName: 'WebSearch' }, 'session')).toBe('Allow web searches in this discussion');
+    expect(folderSentence('/a', 'session')).toBe('Claude may change files in /a in this discussion');
+    expect(ruleSentence({ toolName: 'Bash' }, 'project')).toBe('Allow any Bash command in every discussion of this project');
   });
 
   it('names the rule opening every host as what it does', () => {
-    expect(sessionEntryTitle({ id: 'e', kind: 'rule', toolName: 'WebFetch', ruleContent: 'domain:*', description: '', grantedAt: 0 })).toBe('All network access');
-    expect(sessionEntryTitle({ id: 'f', kind: 'rule', toolName: 'WebFetch', ruleContent: 'domain:example.com', description: '', grantedAt: 0 })).toBe('WebFetch (domain:example.com)');
+    expect(ruleSentence({ toolName: 'WebFetch', ruleContent: 'domain:*' }, 'session')).toBe('Allow commands and web fetches to reach any site in this discussion');
+    expect(ruleSentence({ toolName: 'WebFetch', ruleContent: 'domain:example.com' }, 'session')).toBe('Allow commands and web fetches to reach example.com in this discussion');
   });
 });
+

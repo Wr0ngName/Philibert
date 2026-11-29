@@ -13,11 +13,11 @@
 import type { PermissionResult, PermissionUpdate } from '@anthropic-ai/claude-agent-sdk';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
+import { comparablePath } from '../../../../shared/grant-label';
 import type { PendingAction, PermissionOptionVariant } from '../../../../shared/types';
 import { PermissionManager } from '../PermissionManager';
 import { SessionPermissionCache } from '../SessionPermissionCache';
 import { observeCanUseToolRequests } from '../can-use-tool-requests';
-import { comparablePath } from '../grant-label';
 
 describe('comparablePath', () => {
   it('reads a CLI rule path and the tool path it covers alike', () => {

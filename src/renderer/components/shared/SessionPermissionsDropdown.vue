@@ -1,24 +1,25 @@
 <script setup lang="ts">
 /**
- * Active permissions audit dropdown.
+ * The discussion's permissions menu, behind the shield in the header.
  *
- * Shows the permissions currently in force for the current conversation:
- * - session-scoped grants for this conversation (held in the main process)
- * - project-scoped allow rules and directories from the working directory's
- *   `.claude/settings.local.json` and `.claude/settings.json`
+ * At the top, how the discussion runs, each a switch: its sandbox — whether
+ * its shell commands are confined to the folders Claude may change
+ * (DiscussionSettings.sandboxed) — and its edit mode — whether Claude edits
+ * there without asking (DiscussionSettings.editWithoutAsking). The shield's
+ * colour says both at a glance (shieldState), and it pulses when either
+ * changes.
  *
- * Session grants and local project entries can be revoked individually. Shared
- * project entries (`settings.json`, usually committed) are listed read-only.
- * Displayed as a shield icon with badge in the header bar.
- *
- * It also holds the discussion's sandbox: whether its shell commands run
- * confined to its folder or not (DiscussionSettings.sandboxed), and so which
- * of its shell grants are in force and how far they reach. The shield turns
- * red while the discussion runs unsandboxed.
+ * Below, the permissions in force, each in the approval card's sentence for
+ * it (@shared/grant-label): the discussion's own (held in the main process)
+ * and the project's (its `.claude/settings.local.json` and
+ * `.claude/settings.json`). The discussion's and the local project's can be
+ * taken back one by one; the shared file's (usually committed) are listed
+ * read-only.
  */
 
+import { folderSentence, ruleSentence } from '@shared/grant-label';
 import { leavingSandboxWarning, SANDBOX_NOT_AVAILABLE_CAUTION, SANDBOXED_SHELL_SUMMARY, UNSANDBOXED_SHELL_SUMMARY } from '@shared/sandbox';
-import { SHELL_TOOLS, sessionEntryTitle } from '@shared/session-permissions';
+import { SHELL_TOOLS } from '@shared/session-permissions';
 import type { ProjectPermissionEntry, SessionPermissionEntry, WholeShellGrant } from '@shared/types';
 import { ref, computed, onMounted, onUnmounted, watch } from 'vue';
 
@@ -30,7 +31,7 @@ import { useSettingsStore } from '../../stores/settings';
 import { useUiStore } from '../../stores/ui';
 import { formatTime } from '../../utils/date';
 import { logger } from '../../utils/logger';
-import { projectEntryDetail, projectEntrySourceLabel, projectEntryTitle } from '../../utils/project-permissions';
+import { projectEntrySentence, projectEntrySourceLabel } from '../../utils/project-permissions';
 import Button from './Button.vue';
 import ToggleSwitch from './ToggleSwitch.vue';
 import TransitionFade from './TransitionFade.vue';
@@ -109,6 +110,66 @@ function stayInSandbox(): void {
   leaveWarning.value = null;
 }
 
+/** Whether the discussion edits without asking (DiscussionSettings.editWithoutAsking). */
+const editWithoutAsking = computed(() => conversationsStore.currentSettings.editWithoutAsking);
+
+/** The mode Claude Code last reported for the discussion's session, when it is one the switch has no position for. */
+const otherMode = computed(() => {
+  const id = conversationsStore.currentConversationId;
+  const mode = id ? conversationsStore.reportedModes.get(id) : undefined;
+  return mode && mode !== 'default' && mode !== 'acceptEdits' ? mode : null;
+});
+
+/** Edit without asking, or not: at once, in a running session too. */
+async function setEditWithoutAsking(value: boolean): Promise<void> {
+  try {
+    await conversationsStore.setCurrentSettings({ editWithoutAsking: value });
+  } catch (err) {
+    logger.error('Failed to change the discussion edit mode', { error: err });
+  }
+}
+
+/**
+ * The shield's state, its colour: not sandboxed (red) — commands can change
+ * any file; sandboxed and editing without asking (amber); sandboxed and
+ * asking before edits (green). None with no discussion open.
+ */
+const shieldState = computed((): 'none' | 'unsandboxed' | 'editing' | 'protected' => {
+  if (!hasDiscussion.value) return 'none';
+  if (!sandboxed.value) return 'unsandboxed';
+  return editWithoutAsking.value ? 'editing' : 'protected';
+});
+
+const SHIELD_TONE = {
+  none: '',
+  unsandboxed: 'text-red-500 dark:text-red-400',
+  editing: 'text-amber-500 dark:text-amber-400',
+  protected: 'text-emerald-600 dark:text-emerald-400',
+} as const;
+
+const SHIELD_TITLE = {
+  none: '',
+  unsandboxed: 'Not sandboxed: commands can change any of your files',
+  editing: 'Sandboxed, editing without asking in the folders Claude may change',
+  protected: 'Sandboxed, asking before every edit',
+} as const;
+
+/** The shield pulses for a moment when its state changes (not with reduced motion: see the style). */
+const pulsing = ref(false);
+let pulseTimer: ReturnType<typeof setTimeout> | null = null;
+watch(shieldState, (now, before) => {
+  if (before === undefined || now === before || now === 'none') return;
+  pulsing.value = false;
+  if (pulseTimer) clearTimeout(pulseTimer);
+  requestAnimationFrame(() => { pulsing.value = true; });
+  pulseTimer = setTimeout(() => { pulsing.value = false; }, 900);
+});
+
+/** A permission of the discussion's, in the approval card's sentence for it. */
+function sessionSentence(perm: SessionPermissionEntry): string {
+  return perm.kind === 'rule' ? ruleSentence(perm, 'session') : folderSentence(perm.directory, 'session');
+}
+
 /**
  * How far a session grant reaches, as its badge says. Out of the sandbox, a
  * grant made inside it for a shell command — its rule, or the mode and
@@ -120,16 +181,16 @@ function stayInSandbox(): void {
 function shellReach(perm: SessionPermissionEntry): { label: string; title: string; tone: string } | null {
   if (!sandboxed.value && perm.sandboxed) {
     return {
-      label: 'inactive',
-      title: 'Granted inside the sandbox: not in force while this discussion runs unsandboxed. What it allowed asks again.',
+      label: 'stopped',
+      title: 'Allowed while the discussion was sandboxed: not in force out of the sandbox. What it allowed asks again.',
       tone: 'bg-surface-200 text-surface-600 dark:bg-surface-700 dark:text-surface-300',
     };
   }
   if (perm.kind !== 'rule' || !SHELL_TOOLS.has(perm.toolName)) return null;
   if (sandboxed.value) {
-    return { label: 'sandboxed', title: SANDBOXED_SHELL_SUMMARY, tone: 'bg-emerald-100 text-emerald-800 dark:bg-emerald-900/40 dark:text-emerald-300' };
+    return { label: 'in the sandbox', title: SANDBOXED_SHELL_SUMMARY, tone: 'bg-emerald-100 text-emerald-800 dark:bg-emerald-900/40 dark:text-emerald-300' };
   }
-  return { label: 'unrestricted', title: UNSANDBOXED_SHELL_SUMMARY, tone: 'bg-red-100 text-red-800 dark:bg-red-900/40 dark:text-red-300' };
+  return { label: 'anywhere', title: UNSANDBOXED_SHELL_SUMMARY, tone: 'bg-red-100 text-red-800 dark:bg-red-900/40 dark:text-red-300' };
 }
 
 /** Settings → Project: this project's tools and what it allows without asking. */
@@ -231,6 +292,7 @@ onMounted(() => {
 });
 
 onUnmounted(() => {
+  if (pulseTimer) clearTimeout(pulseTimer);
   document.removeEventListener('click', handleClickOutside);
   stopWatchingFiles?.();
   stopWatchingFiles = null;
@@ -245,16 +307,16 @@ onUnmounted(() => {
     <!-- Shield button with badge -->
     <button
       class="btn-icon relative"
-      :class="{ 'bg-surface-200 dark:bg-surface-700': isOpen, 'text-red-500 dark:text-red-400': hasDiscussion && !sandboxed }"
-      :title="(hasPermissions
-        ? `${permissionCount} permission${permissionCount !== 1 ? 's' : ''} active`
-        : 'No active permissions')
-        + (hasDiscussion && !sandboxed ? ' — shell commands not sandboxed' : '')"
+      :class="[{ 'bg-surface-200 dark:bg-surface-700': isOpen }, SHIELD_TONE[shieldState]]"
+      :title="[SHIELD_TITLE[shieldState], hasPermissions
+        ? `${permissionCount} permission${permissionCount !== 1 ? 's' : ''} in force`
+        : 'No permissions in force'].filter(Boolean).join(' — ')"
+      :data-state="shieldState"
       data-testid="permissions-shield"
       @click.stop="toggleDropdown"
     >
       <svg
-        class="w-5 h-5"
+        :class="['w-5 h-5', { 'shield-pulse': pulsing }]"
         fill="none"
         stroke="currentColor"
         viewBox="0 0 24 24"
@@ -284,10 +346,10 @@ onUnmounted(() => {
         <!-- Header -->
         <div class="px-3 py-2 border-b border-surface-200 dark:border-surface-700">
           <h3 class="text-sm font-medium text-surface-800 dark:text-surface-200">
-            Active Permissions
+            Permissions
           </h3>
           <p class="text-xs text-surface-500 dark:text-surface-400 mt-0.5">
-            Granted for this conversation and project
+            How this discussion runs, and what Claude may do without asking
           </p>
         </div>
 
@@ -360,6 +422,33 @@ onUnmounted(() => {
               For this discussion only, from its next message.
             </p>
           </template>
+          <!-- Its edit mode, right by the sandbox -->
+          <div class="flex items-center justify-between gap-2 mt-3">
+            <span class="text-sm font-medium text-surface-800 dark:text-surface-200">Edit without asking</span>
+            <ToggleSwitch
+              :model-value="editWithoutAsking"
+              label="Edit without asking"
+              data-testid="edit-toggle"
+              @update:model-value="setEditWithoutAsking"
+            />
+          </div>
+          <p
+            :class="['text-xs mt-1', editWithoutAsking ? 'text-amber-700 dark:text-amber-300' : 'text-surface-500 dark:text-surface-400']"
+            data-testid="edit-summary"
+          >
+            {{ editWithoutAsking
+              ? 'Claude changes files in the folders it may change without asking — commands like rm, mv, cp there too. Outside them, it asks.'
+              : 'Every change to a file asks first.' }}
+          </p>
+          <p
+            v-if="otherMode"
+            class="text-xs mt-1 text-surface-500 dark:text-surface-400"
+            data-testid="edit-other-mode"
+          >
+            {{ otherMode === 'plan'
+              ? 'Claude Code is planning: it changes nothing until you approve its plan.'
+              : `Claude Code runs in its ${otherMode} mode.` }}
+          </p>
         </div>
 
         <!-- Empty state -->
@@ -380,9 +469,9 @@ onUnmounted(() => {
               d="M9 12l2 2 4-4m5.618-4.016A11.955 11.955 0 0112 2.944a11.955 11.955 0 01-8.618 3.04A12.02 12.02 0 003 9c0 5.591 3.824 10.29 9 11.622 5.176-1.332 9-6.03 9-11.622 0-1.042-.133-2.052-.382-3.016z"
             />
           </svg>
-          <p>No active permissions</p>
+          <p>Nothing allowed beyond asking</p>
           <p class="text-xs mt-1">
-            Permissions granted via "Always Allow" will appear here
+            What you allow from an approval card's "More options" is listed here
           </p>
         </div>
 
@@ -410,8 +499,8 @@ onUnmounted(() => {
                 />
               </div>
               <div class="flex-1 min-w-0">
-                <div class="text-sm font-medium text-surface-800 dark:text-surface-200 flex items-center gap-1.5">
-                  <span class="truncate">{{ sessionEntryTitle(perm) }}</span>
+                <div class="text-sm text-surface-800 dark:text-surface-200 flex items-start gap-1.5">
+                  <span data-testid="session-permission">{{ sessionSentence(perm) }}</span>
                   <span
                     v-if="shellReach(perm)"
                     :class="['shrink-0 text-[10px] font-semibold px-1.5 py-0.5 rounded-sm', shellReach(perm)!.tone]"
@@ -419,11 +508,8 @@ onUnmounted(() => {
                     data-testid="shell-reach"
                   >{{ shellReach(perm)!.label }}</span>
                 </div>
-                <div class="text-xs text-surface-500 dark:text-surface-400 truncate">
-                  {{ perm.description }}
-                </div>
                 <div class="text-xs text-surface-400 dark:text-surface-500">
-                  Granted at {{ formatTime(perm.grantedAt) }}
+                  Allowed at {{ formatTime(perm.grantedAt) }}
                 </div>
               </div>
               <button
@@ -468,14 +554,8 @@ onUnmounted(() => {
                 />
               </div>
               <div class="flex-1 min-w-0">
-                <div class="text-sm font-medium text-surface-800 dark:text-surface-200">
-                  {{ projectEntryTitle(entry) }}
-                </div>
-                <div
-                  class="text-xs text-surface-500 dark:text-surface-400 truncate"
-                  :title="projectEntryDetail(entry)"
-                >
-                  {{ projectEntryDetail(entry) }}
+                <div class="text-sm text-surface-800 dark:text-surface-200">
+                  {{ projectEntrySentence(entry) }}
                 </div>
                 <div class="text-xs text-surface-400 dark:text-surface-500 truncate">
                   {{ projectEntrySourceLabel(entry) }}
@@ -520,3 +600,22 @@ onUnmounted(() => {
     </TransitionFade>
   </div>
 </template>
+
+<style scoped>
+/* The shield's pulse when the discussion's sandbox or edit mode changes. */
+.shield-pulse {
+  animation: shield-pulse 0.9s ease-out;
+}
+
+@keyframes shield-pulse {
+  0% { transform: scale(1); filter: drop-shadow(0 0 0 currentColor); }
+  35% { transform: scale(1.3); filter: drop-shadow(0 0 6px currentColor); }
+  100% { transform: scale(1); filter: drop-shadow(0 0 0 currentColor); }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .shield-pulse {
+    animation: none;
+  }
+}
+</style>
