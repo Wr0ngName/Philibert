@@ -32,6 +32,7 @@ import { logger } from '../../utils/logger';
 import { projectEntryDetail, projectEntrySourceLabel, projectEntryTitle } from '../../utils/project-permissions';
 import ToggleSwitch from './ToggleSwitch.vue';
 import TransitionFade from './TransitionFade.vue';
+import WindowsSandboxSetup from './WindowsSandboxSetup.vue';
 
 /** Project settings files whose changes can alter the project permissions. */
 const PROJECT_SETTINGS_FILE = /[\\/]\.claude[\\/]settings(\.local)?\.json$/;
@@ -55,6 +56,7 @@ const hasPermissions = computed(() => permissionCount.value > 0);
 /** Whether a discussion is open whose sandbox can be set (with none, there is nothing to set it on). */
 const hasDiscussion = computed(() => !!conversationsStore.currentConversationId);
 const sandboxed = computed(() => conversationsStore.currentSettings.sandboxed);
+const isWindows = window.electron.platform === 'win32';
 
 /** Run the discussion's shell commands in the sandbox or not, from its next message on. */
 async function setSandboxed(value: boolean): Promise<void> {
@@ -271,6 +273,10 @@ onUnmounted(() => {
           <p class="text-xs text-surface-400 dark:text-surface-500 mt-0.5">
             For this discussion only, from its next message.
           </p>
+          <WindowsSandboxSetup
+            v-if="isWindows && sandboxed"
+            compact
+          />
         </div>
 
         <!-- Empty state -->

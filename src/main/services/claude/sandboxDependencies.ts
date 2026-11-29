@@ -9,13 +9,15 @@
  * Linux: bubblewrap runs the commands, socat carries their network traffic
  * to the CLI's proxy — the two tools the CLI 2.1.280 names when they are
  * missing ("install missing tools (e.g. apt install bubblewrap socat)").
- * macOS: Seatbelt, part of the system. Windows: the CLI's own check is the
- * only one — its sandbox is set up by `/sandbox install`, not by a program on
- * the PATH — and its error is shown as it comes.
+ * macOS: Seatbelt, part of the system. Windows: a separate user and network
+ * filters, set up once — Settings does it (windowsSandbox); until then the
+ * discussion says where.
  */
 
 import fs from 'node:fs';
 import path from 'node:path';
+
+import { windowsSandboxReady } from './windowsSandbox';
 
 const LINUX_TOOLS = ['bwrap', 'socat'] as const;
 
@@ -43,4 +45,21 @@ export function sandboxUnavailableNotice(missing: string[]): string {
     + `${missing.length === 1 ? 'is' : 'are'} not installed. Install ${missing.length === 1 ? 'it' : 'them'} `
     + '(for example: sudo apt install bubblewrap socat), or turn the sandbox off for this discussion '
     + 'in its permissions menu (the shield) — its commands then run unrestricted.';
+}
+
+/** What a sandboxed discussion says on Windows before the sandbox is set up. */
+export const WINDOWS_SANDBOX_NOT_SET_UP_NOTICE = 'This discussion runs shell commands in a sandbox, and the sandbox '
+  + 'is not set up on this computer yet. Set it up from this discussion\'s permissions menu (the shield) or in '
+  + 'Settings, Discussions tab — Windows asks once for administrator permission — or turn the sandbox off for this '
+  + 'discussion in the same menu: its commands then run unrestricted.';
+
+/**
+ * Why a sandboxed discussion cannot start on this platform, in the app's
+ * words, or null when nothing known holds it back.
+ */
+export async function sandboxBlocker(platform: NodeJS.Platform, pathValue: string): Promise<string | null> {
+  const missing = missingSandboxTools(platform, pathValue);
+  if (missing.length > 0) return sandboxUnavailableNotice(missing);
+  if (platform === 'win32' && !(await windowsSandboxReady())) return WINDOWS_SANDBOX_NOT_SET_UP_NOTICE;
+  return null;
 }

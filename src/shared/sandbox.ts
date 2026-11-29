@@ -26,21 +26,36 @@ export interface SandboxPreferences {
 }
 
 /**
- * Whether the sandbox is on by default on a platform.
- *
- * Off on native Windows: its sandbox runs commands as a separate user that a
- * one-time `/sandbox install` in Claude Code sets up, with an administrator
- * prompt — on by default, every discussion would fail to start until that was
- * done. On Linux it needs bubblewrap and socat; a discussion that cannot start
- * its sandbox says so and starts nothing (failIfUnavailable), it never runs
- * unsandboxed in its place.
+ * What new discussions start with: sandboxed, on every platform. A sandbox
+ * that cannot start holds its discussion back and says why — bubblewrap and
+ * socat missing on Linux, the one-time setup not done on Windows — it never
+ * runs the commands unsandboxed in its place (failIfUnavailable).
  */
-export function sandboxOnByDefault(platform: string): boolean {
-  return platform !== 'win32';
+export function defaultSandboxPreferences(): SandboxPreferences {
+  return { enabledByDefault: true, allowedDomains: [], allowWrite: [] };
 }
 
-export function defaultSandboxPreferences(platform: string): SandboxPreferences {
-  return { enabledByDefault: sandboxOnByDefault(platform), allowedDomains: [], allowWrite: [] };
+/**
+ * Whether the Windows sandbox is set up on this computer, as Claude Code's
+ * `claude sandbox status` reports it (one JSON line, statusVersion 3 on CLI
+ * 2.1.280). `installed` is null when the report could not be read.
+ */
+export interface WindowsSandboxStatus {
+  installed: boolean | null;
+  /** Set up by an administrator's policy: the app cannot set it up. */
+  policyLocked: boolean;
+  /** What is missing, in Claude Code's words, when it is not set up. */
+  reasons: string[];
+}
+
+/** How a `claude sandbox install` ended, as its JSON result's `status` says. */
+export const WINDOWS_SANDBOX_INSTALL_OUTCOMES = ['ok', 'cancelled', 'partial', 'error', 'unavailable'] as const;
+export type WindowsSandboxInstallOutcome = typeof WINDOWS_SANDBOX_INSTALL_OUTCOMES[number];
+
+/** A `claude sandbox install` result: how it ended, and Claude Code's message about it. */
+export interface WindowsSandboxInstallResult {
+  status: WindowsSandboxInstallOutcome;
+  message: string;
 }
 
 /**

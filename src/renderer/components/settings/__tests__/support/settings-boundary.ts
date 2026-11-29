@@ -45,6 +45,11 @@ function defaults(): Api {
     speech: { getAvailability: vi.fn().mockResolvedValue({ available: false, downloadedModels: [] }) },
     about: { getInfo: vi.fn().mockResolvedValue(ABOUT) },
     clipboard: { writeText: vi.fn().mockResolvedValue(undefined) },
+    // The Windows sandbox: not set up, by default.
+    sandbox: {
+      windowsStatus: vi.fn().mockResolvedValue({ installed: false, policyLocked: false, reasons: [] }),
+      installWindows: vi.fn(),
+    },
     auth: {
       getStatus: vi.fn().mockResolvedValue(SIGNED_OUT),
       getAccount: vi.fn().mockResolvedValue(null),
@@ -83,11 +88,14 @@ function defaults(): Api {
   };
 }
 
-/** Install the fake preload API, each of `overrides` laid over the defaults. */
-export function fakeElectron(overrides: Api = {}): Api {
+/**
+ * Install the fake preload API, each of `overrides` laid over the defaults,
+ * on the platform given (window.electron.platform).
+ */
+export function fakeElectron(overrides: Api = {}, platform: NodeJS.Platform = 'linux'): Api {
   const api = defaults();
   for (const [key, calls] of Object.entries(overrides)) api[key] = { ...api[key], ...calls };
-  (window as unknown as { electron: unknown }).electron = api;
+  (window as unknown as { electron: unknown }).electron = { ...api, platform };
   return api;
 }
 

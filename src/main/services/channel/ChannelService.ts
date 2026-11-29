@@ -32,7 +32,7 @@ import { ClaudeCliPaths, ChannelPaths } from '../../utils/resourcePaths';
 import type ConfigService from '../ConfigService';
 import type NotificationService from '../NotificationService';
 import { AuthValidator, ASK_USER_QUESTION_PREFIX } from '../claude';
-import { missingSandboxTools, sandboxUnavailableNotice } from '../claude/sandboxDependencies';
+import { sandboxBlocker } from '../claude/sandboxDependencies';
 import { parseGenericToolInput, buildGenericToolDescription } from '../claude/tool-input-parser';
 
 import {
@@ -343,8 +343,8 @@ export class ChannelService {
     }
 
     // A sandbox that cannot start: said in the app's words (sandboxDependencies).
-    const missingTools = settings.sandboxed ? missingSandboxTools(process.platform, process.env.PATH ?? '') : [];
-    if (missingTools.length > 0) throw new Error(sandboxUnavailableNotice(missingTools));
+    const blocker = settings.sandboxed ? await sandboxBlocker(process.platform, process.env.PATH ?? '') : null;
+    if (blocker) throw new Error(blocker);
 
     const channelServerScript = ChannelPaths.getChannelServerScript();
     if (!channelServerScript) {

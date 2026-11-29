@@ -81,7 +81,7 @@ afterEach(async () => {
 /** The CLI's arguments for a session started with the choice. */
 async function startWith(
   systemPrompt: SystemPromptChoice,
-  sandbox: Record<string, unknown> = cliSandboxSettings(false, defaultSandboxPreferences('linux')),
+  sandbox: Record<string, unknown> = cliSandboxSettings(false, defaultSandboxPreferences()),
 ): Promise<string[]> {
   session = new ChannelSession({
     conversationId: CONVERSATION,

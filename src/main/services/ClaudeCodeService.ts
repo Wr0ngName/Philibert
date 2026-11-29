@@ -108,7 +108,7 @@ import { AgentTranscripts } from './claude/agent-transcripts';
 import { observeCanUseToolRequests, type CanUseToolRequest } from './claude/can-use-tool-requests';
 import { claudeAiConnectorAuthPage, readGlobalToolStatuses } from './claude/connectors';
 import { resumePointBefore } from './claude/rewind-point';
-import { missingSandboxTools, sandboxUnavailableNotice } from './claude/sandboxDependencies';
+import { sandboxBlocker } from './claude/sandboxDependencies';
 import { describeSystemPrompt, sdkSystemPrompt, systemPromptFor } from './claude/system-prompt-options';
 import { attachTranscriptImages, cliTempRoot, locateTaskOutput, readTaskOutput } from './claude/task-output';
 import { writeToolResultFile } from './claude/tool-result-file';
@@ -1174,12 +1174,12 @@ export class ClaudeCodeService {
 
     // A sandbox that cannot start: said in the app's words, before the CLI
     // says it in its own (see sandboxDependencies).
-    const missingTools = settings.sandboxed ? missingSandboxTools(process.platform, process.env.PATH ?? '') : [];
-    if (missingTools.length > 0) {
-      logger.warn('Sandboxed discussion not started: sandbox tools missing', { conversationId, missingTools });
+    const blocker = settings.sandboxed ? await sandboxBlocker(process.platform, process.env.PATH ?? '') : null;
+    if (blocker) {
+      logger.warn('Sandboxed discussion not started: its sandbox cannot run', { conversationId, blocker });
       this.processingSessions.delete(conversationId);
       this.emitActiveQueryCount();
-      this.emitError(conversationId, sandboxUnavailableNotice(missingTools));
+      this.emitError(conversationId, blocker);
       return null;
     }
 

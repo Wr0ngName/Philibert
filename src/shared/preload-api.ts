@@ -2,6 +2,7 @@
  * Type definitions for the preload API exposed to the renderer
  */
 
+import type { WindowsSandboxInstallResult, WindowsSandboxStatus } from './sandbox';
 import type { ModelDownloadProgress } from './speech';
 import type { SystemPromptChoice } from './system-prompt';
 import type {
@@ -384,6 +385,14 @@ export interface ElectronAPI {
     get: () => Promise<AppConfig>;
     set: (config: Partial<AppConfig>) => Promise<void>;
     onChange: (callback: (config: Partial<AppConfig>) => void) => () => void;
+  };
+
+  // The Windows sandbox's one-time setup (Claude Code's `claude sandbox status` / `install`)
+  sandbox: {
+    /** Whether it is set up on this computer. */
+    windowsStatus: () => Promise<WindowsSandboxStatus>;
+    /** Set it up; Windows asks for administrator rights. Resolves when it has finished, or was declined. */
+    installWindows: () => Promise<WindowsSandboxInstallResult>;
   };
 
   // Auth operations

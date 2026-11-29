@@ -2,7 +2,7 @@
  * Shared types used across main, preload, and renderer processes
  */
 
-import type { SandboxPreferences } from './sandbox';
+import { defaultSandboxPreferences, type SandboxPreferences } from './sandbox';
 import type { ClaudeCodePromptMode, ProjectSystemPrompt, SystemPromptChoice } from './system-prompt';
 
 /**
@@ -1184,10 +1184,7 @@ export const DEFAULT_CONFIG: AppConfig = {
   claudeCodePrompt: 'auto',
   customInstructions: '',
   projectSystemPrompts: {},
-  // What the renderer holds until the stored config is read. The main
-  // process gives the platform's own default (sandboxOnByDefault) for a
-  // config that never set one: off on Windows.
-  sandbox: { enabledByDefault: true, allowedDomains: [], allowWrite: [] },
+  sandbox: defaultSandboxPreferences(),
 };
 
 // Conversation types
@@ -2548,6 +2545,10 @@ export const IPC_CHANNELS = {
   CONFIG_GET: 'config:get',
   /** Update configuration */
   CONFIG_SET: 'config:set',
+  /** Whether the Windows sandbox is set up on this computer (`claude sandbox status`) */
+  SANDBOX_WINDOWS_STATUS: 'sandbox:windows-status',
+  /** Set the Windows sandbox up (`claude sandbox install`, one administrator prompt) */
+  SANDBOX_WINDOWS_INSTALL: 'sandbox:windows-install',
   /** Configuration changed event */
   CONFIG_CHANGED: 'config:changed',
 

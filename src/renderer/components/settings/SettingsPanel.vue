@@ -34,6 +34,7 @@ import Icon from '../shared/Icon.vue';
 import Modal from '../shared/Modal.vue';
 import AuthForm from '../shared/AuthForm.vue';
 import ToggleSwitch from '../shared/ToggleSwitch.vue';
+import WindowsSandboxSetup from '../shared/WindowsSandboxSetup.vue';
 import AboutSection from './AboutSection.vue';
 import GlobalToolsPanel from './GlobalToolsPanel.vue';
 import ProjectSettingsPanel from './ProjectSettingsPanel.vue';
@@ -220,6 +221,7 @@ const localSandboxDefault = ref(DEFAULT_CONFIG.sandbox.enabledByDefault);
 const localSandboxDomains = ref('');
 const localSandboxWrite = ref('');
 const isWindows = window.electron.platform === 'win32';
+const isLinux = window.electron.platform === 'linux';
 
 /** A list as typed, one entry a line, blank lines left out. */
 function sandboxLines(text: string): string[] {
@@ -827,16 +829,9 @@ function cancel() {
                     operating system enforces it. Not sandboxed, they run as you and can change anything your account
                     can, anywhere on this computer. Each discussion can be switched in its permissions menu (the shield).
                   </div>
+                  <WindowsSandboxSetup v-if="isWindows" />
                   <div
-                    v-if="isWindows"
-                    class="text-xs text-amber-700 dark:text-amber-300 mt-1"
-                    data-testid="sandbox-windows-note"
-                  >
-                    On Windows the sandbox needs a one-time setup first: run <code>/sandbox install</code> in Claude Code
-                    in a terminal (it asks for administrator rights). Until then, a sandboxed discussion cannot start.
-                  </div>
-                  <div
-                    v-else
+                    v-else-if="isLinux"
                     class="text-xs text-surface-500 dark:text-surface-400 mt-1"
                   >
                     On Linux it needs bubblewrap and socat installed (for example: <code>sudo apt install bubblewrap socat</code>).

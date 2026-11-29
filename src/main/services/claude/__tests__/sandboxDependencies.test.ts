@@ -1,15 +1,32 @@
 /**
  * What a sandboxed discussion needs installed, found on the PATH as the CLI
- * finds it — real files in a scratch folder, no mocks.
+ * finds it — real files in a scratch folder. On Windows, whether its setup is
+ * done, as a stand-in CLI's `sandbox status` says (windowsSandbox.test.ts
+ * covers that command).
  */
 
 import * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
 
-import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
-import { missingSandboxTools, sandboxUnavailableNotice } from '../sandboxDependencies';
+import {
+  WINDOWS_SANDBOX_NOT_SET_UP_NOTICE,
+  missingSandboxTools,
+  sandboxBlocker,
+  sandboxUnavailableNotice,
+} from '../sandboxDependencies';
+
+const cli = vi.hoisted(() => ({ path: null as string | null }));
+
+vi.mock('../../../utils/resourcePaths', () => ({
+  ClaudeCliPaths: { findBundledCli: () => cli.path },
+}));
+
+vi.mock('../../../utils/logger', () => ({
+  default: { info: vi.fn(), warn: vi.fn(), error: vi.fn(), debug: vi.fn() },
+}));
 
 let dir: string;
 
@@ -19,6 +36,7 @@ beforeEach(() => {
 
 afterEach(() => {
   fs.rmSync(dir, { recursive: true, force: true });
+  cli.path = null;
 });
 
 function install(name: string, mode = 0o755): void {
@@ -47,7 +65,7 @@ describe('missingSandboxTools', () => {
     expect(missingSandboxTools('linux', dir)).toEqual(['bwrap']);
   });
 
-  it('needs nothing installed on macOS, nor on Windows, where the CLI checks its own setup', () => {
+  it('needs nothing installed on macOS, nor on Windows, which is set up instead', () => {
     expect(missingSandboxTools('darwin', '')).toEqual([]);
     expect(missingSandboxTools('win32', '')).toEqual([]);
   });
@@ -61,5 +79,35 @@ describe('sandboxUnavailableNotice', () => {
       + 'in its permissions menu (the shield) — its commands then run unrestricted.',
     );
     expect(sandboxUnavailableNotice(['bwrap', 'socat'])).toContain('bwrap and socat are not installed. Install them');
+  });
+});
+
+describe('sandboxBlocker', () => {
+  /** A stand-in CLI whose `sandbox status` says the Windows setup is done or not. */
+  function windowsSetUp(installed: boolean): void {
+    cli.path = path.join(dir, 'claude.exe');
+    const line = JSON.stringify({ statusVersion: 3, installed, policyLocked: false, reasons: [] });
+    fs.writeFileSync(cli.path, `#!/bin/sh\nprintf '%s\\n' '${line}'\n`, { mode: 0o755 });
+  }
+
+  it('on Linux, says which tools are missing', async () => {
+    expect(await sandboxBlocker('linux', '')).toBe(sandboxUnavailableNotice(['bwrap', 'socat']));
+    install('bwrap');
+    install('socat');
+    expect(await sandboxBlocker('linux', dir)).toBeNull();
+  });
+
+  it('on Windows, says where to set it up until it is', async () => {
+    windowsSetUp(false);
+    expect(await sandboxBlocker('win32', '')).toBe(WINDOWS_SANDBOX_NOT_SET_UP_NOTICE);
+    expect(WINDOWS_SANDBOX_NOT_SET_UP_NOTICE).toContain('Set it up from this discussion\'s permissions menu (the shield) or in Settings, Discussions tab');
+
+    windowsSetUp(true);
+    expect(await sandboxBlocker('win32', '')).toBeNull();
+  });
+
+  it('holds nothing back on macOS', async () => {
+    windowsSetUp(false);
+    expect(await sandboxBlocker('darwin', '')).toBeNull();
   });
 });

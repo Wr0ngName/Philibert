@@ -468,6 +468,13 @@ const electronAPI: ElectronAPI = {
     },
   },
 
+  // The Windows sandbox's one-time setup
+  sandbox: {
+    windowsStatus: () => ipcRenderer.invoke(IPC_CHANNELS.SANDBOX_WINDOWS_STATUS),
+
+    installWindows: () => ipcRenderer.invoke(IPC_CHANNELS.SANDBOX_WINDOWS_INSTALL),
+  },
+
   // Auth operations
   auth: {
     getStatus: () => ipcRenderer.invoke(IPC_CHANNELS.AUTH_GET_STATUS),

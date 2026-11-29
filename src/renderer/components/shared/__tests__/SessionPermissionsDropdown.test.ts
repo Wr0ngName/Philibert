@@ -15,6 +15,7 @@ vi.mock('../../../utils/logger', () => ({
   logger: { debug: vi.fn(), info: vi.fn(), warn: vi.fn(), error: vi.fn() },
 }));
 
+import { resetWindowsSandboxState } from '../../../composables/useWindowsSandbox';
 import { useChatStore } from '../../../stores/chat';
 import { useConversationsStore } from '../../../stores/conversations';
 import { useSettingsStore } from '../../../stores/settings';
@@ -213,5 +214,52 @@ describe('SessionPermissionsDropdown sandbox', () => {
     expect(reaches(wrapper)).toEqual(['inactive', 'unrestricted', 'inactive']);
     expect(wrapper.get('[data-testid="permissions-shield"]').classes()).toContain('text-red-500');
     expect(wrapper.get('[data-testid="permissions-shield"]').attributes('title')).toContain('not sandboxed');
+  });
+
+  describe('on Windows', () => {
+    /** On Windows, with the sandbox's setup as `windowsStatus` says; the sandbox API faked. */
+    function onWindows(installed: boolean | null) {
+      const sandbox = {
+        windowsStatus: vi.fn().mockResolvedValue({ installed, policyLocked: false, reasons: [] }),
+        installWindows: vi.fn().mockResolvedValue({ status: 'ok', message: '' }),
+      };
+      Object.assign(window.electron, { platform: 'win32', sandbox });
+      return sandbox;
+    }
+
+    beforeEach(resetWindowsSandboxState);
+
+    const setup = (wrapper: ReturnType<typeof mount>) => wrapper.find('[data-testid="windows-sandbox-setup"]');
+
+    it('says a sandboxed discussion cannot start while the sandbox is not set up, and sets it up from here', async () => {
+      const sandbox = onWindows(false);
+      const wrapper = await mountOpen();
+
+      expect(setup(wrapper).text()).toContain('Not set up on this computer yet: a sandboxed discussion cannot start until it is.');
+      sandbox.windowsStatus.mockResolvedValue({ installed: true, policyLocked: false, reasons: [] });
+      await wrapper.get('[data-testid="windows-sandbox-install"]').trigger('click');
+      await flushPromises();
+
+      expect(sandbox.installWindows).toHaveBeenCalledTimes(1);
+      expect(setup(wrapper).exists()).toBe(false);
+    });
+
+    it('says nothing of the setup once it is done', async () => {
+      onWindows(true);
+      const wrapper = await mountOpen();
+
+      expect(setup(wrapper).exists()).toBe(false);
+    });
+
+    it('says nothing of the setup for a discussion out of the sandbox, which needs none', async () => {
+      const sandbox = onWindows(false);
+      const wrapper = await mountOpen();
+
+      await wrapper.get('[data-testid="sandbox-toggle"]').trigger('click');
+      await flushPromises();
+
+      expect(setup(wrapper).exists()).toBe(false);
+      expect(sandbox.windowsStatus).toHaveBeenCalledTimes(1);
+    });
   });
 });

@@ -279,28 +279,20 @@ describe('ConfigService', () => {
     const onPlatform = (platform: string) => Object.defineProperty(process, 'platform', { value: platform, configurable: true });
     afterEach(() => onPlatform(realPlatform));
 
-    it('starts new discussions sandboxed on Linux and macOS, when never set', async () => {
-      for (const platform of ['linux', 'darwin']) {
+    it('starts new discussions sandboxed on every platform, Windows too, when never set', async () => {
+      for (const platform of ['linux', 'darwin', 'win32']) {
         onPlatform(platform);
         await service.ensureInitialized();
         expect((await service.getConfig()).sandbox).toEqual({ enabledByDefault: true, allowedDomains: [], allowWrite: [] });
+        expect((await service.getSandboxPreferences()).enabledByDefault).toBe(true);
       }
     });
 
-    it('starts them unsandboxed on Windows, where the sandbox needs a setup of its own first', async () => {
-      onPlatform('win32');
+    it('keeps a default set by the user', async () => {
       await service.ensureInitialized();
+      await service.setConfig({ sandbox: { enabledByDefault: false, allowedDomains: [], allowWrite: [] } });
 
-      expect((await service.getConfig()).sandbox.enabledByDefault).toBe(false);
       expect((await service.getSandboxPreferences()).enabledByDefault).toBe(false);
-    });
-
-    it('keeps a default set by the user over the platform\'s', async () => {
-      onPlatform('win32');
-      await service.ensureInitialized();
-      await service.setConfig({ sandbox: { enabledByDefault: true, allowedDomains: [], allowWrite: [] } });
-
-      expect((await service.getSandboxPreferences()).enabledByDefault).toBe(true);
     });
 
     it('stores the lists as the sandbox takes them: trimmed, once each, only hosts and absolute paths', async () => {

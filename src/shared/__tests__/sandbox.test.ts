@@ -6,7 +6,7 @@
 
 import { describe, it, expect } from 'vitest';
 
-import { cleanSandboxPreferences, cliSandboxSettings, isSandboxDomain, isSandboxPath, networkRuleContent, sandboxOnByDefault } from '../sandbox';
+import { cleanSandboxPreferences, cliSandboxSettings, defaultSandboxPreferences, isSandboxDomain, isSandboxPath, networkRuleContent } from '../sandbox';
 
 describe('cliSandboxSettings', () => {
   it('confines a sandboxed discussion with no way out, every command still asked, and no start without it', () => {
@@ -43,8 +43,8 @@ describe('the sandbox lists', () => {
 });
 
 describe('the defaults', () => {
-  it('are on everywhere but Windows', () => {
-    expect([sandboxOnByDefault('linux'), sandboxOnByDefault('darwin'), sandboxOnByDefault('win32')]).toEqual([true, true, false]);
+  it('sandbox new discussions, with nothing more allowed', () => {
+    expect(defaultSandboxPreferences()).toEqual({ enabledByDefault: true, allowedDomains: [], allowWrite: [] });
   });
 
   it('grant a host as the WebFetch domain rule the CLI opens it for', () => {

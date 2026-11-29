@@ -196,13 +196,13 @@ export class ConfigService {
   }
 
   /**
-   * The sandbox preferences as stored, cleaned; the platform's default for a
-   * config that never set them (sandboxOnByDefault). Read whole: a stored
+   * The sandbox preferences as stored, cleaned; the default for a config
+   * that never set them (defaultSandboxPreferences). Read whole: a stored
    * value missing a list, or holding entries the sandbox does not take, is
    * given the rest from the default rather than handed to the CLI as it is.
    */
   private sandboxPreferencesFrom(stored: unknown): SandboxPreferences {
-    const fallback = defaultSandboxPreferences(process.platform);
+    const fallback = defaultSandboxPreferences();
     if (!stored || typeof stored !== 'object') return fallback;
     const s = stored as Partial<Record<keyof SandboxPreferences, unknown>>;
     const list = (v: unknown, d: string[]) => (Array.isArray(v) ? v.filter((x): x is string => typeof x === 'string') : d);

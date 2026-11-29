@@ -1,0 +1,102 @@
+<script setup lang="ts">
+/**
+ * The Windows sandbox's one-time setup: whether it is set up on this
+ * computer, and a button that sets it up (useWindowsSandbox). Claude Code
+ * does the setup; Windows asks the user for administrator permission once,
+ * and that is all the user does.
+ *
+ * `compact`, in a discussion's permissions menu: shown only while it is not
+ * set up, without the explanation Settings gives.
+ */
+
+import { onMounted } from 'vue';
+
+import { useWindowsSandbox } from '../../composables/useWindowsSandbox';
+import Button from './Button.vue';
+
+defineProps<{ compact?: boolean }>();
+
+const { status, installing, result, refresh, install } = useWindowsSandbox();
+
+onMounted(refresh);
+</script>
+
+<template>
+  <div
+    v-if="!compact || (status !== null && status.installed !== true)"
+    class="mt-2 space-y-2"
+    data-testid="windows-sandbox-setup"
+  >
+    <p
+      v-if="!compact"
+      class="text-xs text-surface-500 dark:text-surface-400"
+    >
+      On Windows the sandbox runs commands as a separate Windows account, kept to the allowed sites by network filters.
+      Both are created once for this computer; Windows asks for administrator permission to do it.
+    </p>
+
+    <p
+      v-if="status === null"
+      class="text-xs text-surface-500 dark:text-surface-400"
+      data-testid="windows-sandbox-state"
+    >
+      Checking whether it is set up…
+    </p>
+    <p
+      v-else-if="status.installed === true"
+      class="text-xs text-green-700 dark:text-green-400"
+      data-testid="windows-sandbox-state"
+    >
+      Set up on this computer.
+    </p>
+    <p
+      v-else-if="status.policyLocked"
+      class="text-xs text-amber-700 dark:text-amber-300"
+      data-testid="windows-sandbox-state"
+    >
+      Not set up, and your administrator manages it: ask them to set up the Claude Code sandbox.
+    </p>
+    <template v-else>
+      <p
+        class="text-xs text-amber-700 dark:text-amber-300"
+        data-testid="windows-sandbox-state"
+      >
+        {{ status.installed === false
+          ? 'Not set up on this computer yet: a sandboxed discussion cannot start until it is.'
+          : 'Could not tell whether it is set up on this computer.' }}
+      </p>
+      <div class="flex items-center gap-3">
+        <Button
+          size="sm"
+          variant="secondary"
+          :loading="installing"
+          data-testid="windows-sandbox-install"
+          @click="install"
+        >
+          Set up the sandbox
+        </Button>
+        <span
+          v-if="installing"
+          class="text-xs text-surface-500 dark:text-surface-400"
+        >
+          Choose Yes when Windows asks for permission…
+        </span>
+      </div>
+    </template>
+
+    <p
+      v-if="result && result.status === 'cancelled'"
+      class="text-xs text-amber-700 dark:text-amber-300"
+      data-testid="windows-sandbox-result"
+    >
+      The Windows permission prompt was declined, so the setup did not finish. Try again and choose Yes.
+    </p>
+    <p
+      v-else-if="result && result.status !== 'ok'"
+      class="text-xs text-red-600 dark:text-red-400"
+      data-testid="windows-sandbox-result"
+    >
+      The setup did not finish. Claude Code said: {{ result.message }}
+    </p>
+  </div>
+</template>

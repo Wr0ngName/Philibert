@@ -44,6 +44,7 @@ import { setupGitIPC } from './git';
 import { setupLogIPC } from './log';
 import { setupMcpIPC } from './mcp';
 import { setupProjectPermissionsIPC } from './projectPermissions';
+import { setupSandboxIPC } from './sandbox';
 import { setupAboutIPC, setupSpeechIPC } from './speech';
 import { setupUpdateIPC } from './update';
 import { setupWindowIPC } from './window';
@@ -94,6 +95,8 @@ const REGISTERED_CHANNELS = {
     IPC_CHANNELS.CLAUDE_GET_ACTIVE_QUERIES,
     IPC_CHANNELS.CONFIG_GET,
     IPC_CHANNELS.CONFIG_SET,
+    IPC_CHANNELS.SANDBOX_WINDOWS_STATUS,
+    IPC_CHANNELS.SANDBOX_WINDOWS_INSTALL,
     IPC_CHANNELS.MCP_LIST,
     IPC_CHANNELS.MCP_SAVE,
     IPC_CHANNELS.MCP_REMOVE,
@@ -272,6 +275,7 @@ export function setupIPC(
     setupFilesIPC(fileWatcher, configService, getMainWindow);
     setupGitIPC(gitService, configService, fileWatcher, getMainWindow);
     setupConfigIPC(configService, getMainWindow);
+    setupSandboxIPC();
     setupMcpIPC(mcpService, claudeService, getMainWindow);
     setupProjectPermissionsIPC(projectPermissionService);
     const stopSessionsWatch = setupClaudeSessionsIPC(getMainWindow, conversationService);
