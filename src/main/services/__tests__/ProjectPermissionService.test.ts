@@ -156,4 +156,11 @@ describe('wholeShellGrants', () => {
       { toolName: 'PowerShell', scope: 'global' },
     ]);
   });
+
+  it("with no project, names only the ones allowed everywhere", () => {
+    writeSettings('settings.local.json', { permissions: { allow: ['Bash'] } });
+    fs.writeFileSync(userSettings, JSON.stringify({ permissions: { allow: ['PowerShell'] } }));
+
+    expect(service.wholeShellGrants(null, userSettings)).toEqual([{ toolName: 'PowerShell', scope: 'global' }]);
+  });
 });

@@ -218,6 +218,16 @@ export function setupConversationIPC(
     }
   });
 
+  ipcMain.handle(IPC_CHANNELS.CONVERSATION_SANDBOX_CHOICES, async () => {
+    try {
+      ensureService(conversationService, 'ConversationService');
+      return await conversationService.sandboxChoices();
+    } catch (error) {
+      logger.error("Failed to read the discussions' sandbox choices", { error });
+      throw new ConfigurationError(formatErrorMessage("Failed to read the discussions' sandbox choices", error), ERROR_CODES.CONVERSATION_LOAD_FAILED, error);
+    }
+  });
+
   ipcMain.handle(IPC_CHANNELS.CONVERSATION_SUMMARY, async (_event, id: string) => {
     try {
       ensureService(conversationService, 'ConversationService');

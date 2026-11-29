@@ -21,6 +21,7 @@ import {
   ConversationListPage,
   ConversationListRequest,
   ConversationSummary,
+  DiscussionSandboxChoice,
   ProjectFolders,
   ConversationUpdate,
   ConversationWindow,
@@ -752,6 +753,21 @@ export class ConversationService {
     // — sessions deleted — for the look at each file's stat.
     await this.index.refresh();
     return this.index.idsContinuing(new Set(sessionIds));
+  }
+
+  /**
+   * Every discussion's sandbox choice and folder, archived ones too — one
+   * brought back runs as it was set: which discussions a shell allowed whole
+   * reaches unsandboxed. Brought in line with the folder first, as the first
+   * page of the list is.
+   */
+  async sandboxChoices(): Promise<DiscussionSandboxChoice[]> {
+    await this.index.refresh();
+    return this.index.summaries().map(({ id, workingDirectory, sandboxed }) => ({
+      id,
+      workingDirectory,
+      ...(sandboxed !== undefined ? { sandboxed } : {}),
+    }));
   }
 
   /** One discussion's list entry, or null when there is no such discussion. */

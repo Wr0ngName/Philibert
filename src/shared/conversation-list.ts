@@ -87,5 +87,6 @@ export function summaryOf(conversation: Conversation): ConversationSummary {
     ...(conversation.archivedAt !== undefined ? { archivedAt: conversation.archivedAt } : {}),
     ...(conversation.restoredAt !== undefined ? { restoredAt: conversation.restoredAt } : {}),
     ...(conversation.usageLimitWait !== undefined ? { usageLimitWait: conversation.usageLimitWait } : {}),
+    ...(conversation.sandboxed !== undefined ? { sandboxed: conversation.sandboxed } : {}),
   };
 }

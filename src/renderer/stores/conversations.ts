@@ -1852,6 +1852,23 @@ export const useConversationsStore = defineStore('conversations', () => {
     return inEffect(settingsOf(conversationId));
   }
 
+  /**
+   * How many discussions run their next message unsandboxed (inEffect): of
+   * the project in `workingDirectory`, or of every project with null —
+   * those a shell allowed whole there reaches outside the sandbox. Every
+   * saved one, as the main process lists them (archived ones too: one
+   * brought back runs as it was set), with the choice held here where one
+   * was changed and not saved yet.
+   */
+  async function unsandboxedDiscussionCount(workingDirectory: string | null): Promise<number> {
+    const choices = await window.electron.conversation.sandboxChoices();
+    const app = appSettings();
+    return choices
+      .filter((c) => workingDirectory === null || c.workingDirectory === workingDirectory)
+      .filter((c) => !inEffect({ ...app, sandboxed: discussionSettings.value.get(c.id)?.sandboxed ?? c.sandboxed ?? app.sandboxed }).sandboxed)
+      .length;
+  }
+
   /** The settings of the discussion on screen, as they apply; the app's with none open. */
   const currentSettings = computed((): DiscussionSettings =>
     inEffect(currentConversationId.value ? settingsOf(currentConversationId.value) : appSettings()));
@@ -2060,5 +2077,6 @@ export const useConversationsStore = defineStore('conversations', () => {
     currentSettings,
     settingsInEffect,
     setCurrentSettings,
+    unsandboxedDiscussionCount,
   };
 });

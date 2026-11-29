@@ -83,6 +83,7 @@ describe('project permissions IPC', () => {
         { toolName: 'PowerShell', scope: 'project' },
         { toolName: 'Bash', scope: 'global' },
       ]);
+      await expect(invoke(IPC_CHANNELS.CLAUDE_GET_WHOLE_SHELL_GRANTS, null)).resolves.toEqual([{ toolName: 'Bash', scope: 'global' }]);
     } finally {
       vi.unstubAllEnvs();
     }

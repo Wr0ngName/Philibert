@@ -44,6 +44,7 @@ import type {
   PermissionScope,
   ProjectPermissionEntry,
   WholeShellGrant,
+  DiscussionSandboxChoice,
   SessionPermissionEntry,
   DiscussionSettings,
   SessionRetention,
@@ -248,8 +249,8 @@ export interface ElectronAPI {
     onSessionPermissionsChanged: (callback: (conversationId: string, permissions: SessionPermissionEntry[]) => void) => () => void;
     /** Allow rules and directories from the project's settings files */
     getProjectPermissions: (workingDirectory: string) => Promise<ProjectPermissionEntry[]>;
-    /** Shell tools a saved rule allows whole for a project's discussions: its settings files, and everywhere */
-    getWholeShellGrants: (workingDirectory: string) => Promise<WholeShellGrant[]>;
+    /** Shell tools a saved rule allows whole for a project's discussions: its settings files, and everywhere; with null, everywhere only */
+    getWholeShellGrants: (workingDirectory: string | null) => Promise<WholeShellGrant[]>;
     /** Remove an entry from `.claude/settings.local.json`; resolves to the updated list */
     revokeProjectPermission: (
       workingDirectory: string,
@@ -421,6 +422,8 @@ export interface ElectronAPI {
     projectFolders: (autoArchiveDays: AutoArchiveDays) => Promise<ProjectFolders>;
     /** One discussion's list entry, or null when there is no such discussion. */
     summary: (id: string) => Promise<ConversationSummary | null>;
+    /** Every discussion's sandbox choice as saved, archived ones too, and its folder. */
+    sandboxChoices: () => Promise<DiscussionSandboxChoice[]>;
     /** Archive a discussion, or bring it back; returns its entry as it now stands. */
     setArchived: (id: string, archived: boolean) => Promise<ConversationSummary>;
     /** Save what is to happen about the usage limit that stopped its last turn, or null for nothing. */

@@ -5,13 +5,33 @@
  * takes a second, deliberate click.
  */
 
-import { mount } from '@vue/test-utils';
-import { describe, it, expect, afterEach } from 'vitest';
+import { flushPromises, mount } from '@vue/test-utils';
+import { createPinia, setActivePinia } from 'pinia';
+import { describe, it, expect, afterEach, beforeEach, vi } from 'vitest';
 
 import { SANDBOXED_SHELL_SUMMARY, UNSANDBOXED_SHELL_SUMMARY } from '@shared/sandbox';
 import type { PendingAction, PermissionScopeOption, ShellRunContext } from '@shared/types';
 
+import { useConversationsStore } from '../../../stores/conversations';
+import { useSettingsStore } from '../../../stores/settings';
 import ActionApproval from '../ActionApproval.vue';
+
+vi.mock('../../../utils/logger', () => ({
+  logger: { debug: vi.fn(), info: vi.fn(), warn: vi.fn(), error: vi.fn() },
+}));
+
+const PROJECT = '/home/user/project';
+
+/** The discussions as the main process lists their sandbox choices (ConversationService.sandboxChoices). */
+let sandboxChoices: ReturnType<typeof vi.fn>;
+
+beforeEach(() => {
+  setActivePinia(createPinia());
+  sandboxChoices = vi.fn().mockResolvedValue([]);
+  (window as unknown as { electron: unknown }).electron = { platform: 'linux', conversation: { sandboxChoices } };
+  useSettingsStore().config.workingDirectory = PROJECT;
+  useConversationsStore().currentConversationId = 'conv-1';
+});
 
 const OPTIONS: PermissionScopeOption[] = [
   { scope: 'session', label: 'Allow Bash this session', description: 'Allow all Bash for this session' },
@@ -98,13 +118,105 @@ describe('a shell command card', () => {
     expect(card.emitted('approve')).toEqual([['act-1', true, 'session', undefined]]);
   });
 
-  it('saves the whole shell for the project at one click from inside the sandbox: leaving it is what asks', async () => {
+  it('saves the whole shell for the project at one click from inside the sandbox, where no discussion of it runs unsandboxed', async () => {
+    sandboxChoices.mockResolvedValue([
+      { id: 'conv-1', workingDirectory: PROJECT, sandboxed: true },
+      { id: 'conv-2', workingDirectory: PROJECT, sandboxed: true },
+      { id: 'conv-3', workingDirectory: '/home/user/other', sandboxed: false },
+    ]);
     const card = mountCard(bashAction({ sandboxed: true }));
 
     await button(card, 'Allow Bash in project').trigger('click');
+    await flushPromises();
 
     expect(card.find('[data-testid="broad-grant-confirm"]').exists()).toBe(false);
     expect(card.emitted('approve')).toEqual([['act-1', true, 'project', undefined]]);
+  });
+
+  describe('saved from inside the sandbox, reaching discussions that run unsandboxed', () => {
+    const GLOBAL: PermissionScopeOption = { scope: 'global', label: 'Allow Bash everywhere', description: '' };
+    const confirmText = (card: ReturnType<typeof mount>) => card.get('[data-testid="broad-grant-confirm"]').text();
+
+    it("asks first for the project, counting its other discussions that are not sandboxed — one saved without a choice taking the app's", async () => {
+      sandboxChoices.mockResolvedValue([
+        { id: 'conv-1', workingDirectory: PROJECT, sandboxed: true },
+        { id: 'conv-2', workingDirectory: PROJECT, sandboxed: false },
+        { id: 'conv-3', workingDirectory: PROJECT },
+        { id: 'conv-4', workingDirectory: '/home/user/other', sandboxed: false },
+      ]);
+      useSettingsStore().config.sandbox = { ...useSettingsStore().config.sandbox, enabledByDefault: true };
+      const card = mountCard(bashAction({ sandboxed: true }));
+
+      await button(card, 'Allow Bash in project').trigger('click');
+      await flushPromises();
+
+      expect(card.emitted('approve')).toBeUndefined();
+      expect(confirmText(card)).toContain(
+        'Claude will run any Bash command without asking in every discussion of this project. 1 of them is not sandboxed: there, a command can change or delete any of your files, anywhere on this computer.',
+      );
+
+      await card.get('[data-testid="broad-grant-confirm-yes"]').trigger('click');
+      expect(card.emitted('approve')).toEqual([['act-1', true, 'project', undefined]]);
+    });
+
+    it('counts every project for everywhere, and says new ones start unsandboxed where they do', async () => {
+      sandboxChoices.mockResolvedValue([
+        { id: 'conv-2', workingDirectory: PROJECT, sandboxed: false },
+        { id: 'conv-4', workingDirectory: '/home/user/other', sandboxed: false },
+        // Saved before it had a choice: the app's, unsandboxed.
+        { id: 'conv-5', workingDirectory: '/home/user/other' },
+      ]);
+      useSettingsStore().config.sandbox = { ...useSettingsStore().config.sandbox, enabledByDefault: false };
+      const card = mountCard(bashAction({ sandboxed: true }, {
+        permissionInfo: { alwaysAllowLabel: '', description: '', scope: 'global', scopeOptions: [GLOBAL] },
+      }));
+
+      await button(card, 'Allow Bash everywhere').trigger('click');
+      await flushPromises();
+
+      expect(confirmText(card)).toContain(
+        'Claude will run any Bash command without asking in every discussion. 3 of them are not sandboxed, and new ones start unsandboxed: there,',
+      );
+    });
+
+    it('takes a choice changed here and not saved yet over the saved one', async () => {
+      sandboxChoices.mockResolvedValue([{ id: 'conv-2', workingDirectory: PROJECT, sandboxed: true }]);
+      const conversations = useConversationsStore();
+      conversations.currentConversationId = 'conv-2';
+      await conversations.setCurrentSettings({ sandboxed: false });
+      conversations.currentConversationId = 'conv-1';
+      const card = mountCard(bashAction({ sandboxed: true }));
+
+      await button(card, 'Allow Bash in project').trigger('click');
+      await flushPromises();
+
+      expect(confirmText(card)).toContain('1 of them is not sandboxed');
+    });
+
+    it('takes a click made while it looks for a first one, never as the second', async () => {
+      let answer!: (choices: unknown[]) => void;
+      sandboxChoices.mockReturnValue(new Promise((resolve) => { answer = resolve; }));
+      const card = mountCard(bashAction({ sandboxed: true }));
+
+      await button(card, 'Allow Bash in project').trigger('click');
+      await button(card, 'Allow Bash in project').trigger('click');
+      answer([{ id: 'conv-2', workingDirectory: PROJECT, sandboxed: false }]);
+      await flushPromises();
+
+      expect(card.emitted('approve')).toBeUndefined();
+      expect(card.find('[data-testid="broad-grant-confirm"]').exists()).toBe(true);
+    });
+
+    it('asks too when which run unsandboxed cannot be read', async () => {
+      sandboxChoices.mockRejectedValue(new Error('unreadable index'));
+      const card = mountCard(bashAction({ sandboxed: true }));
+
+      await button(card, 'Allow Bash in project').trigger('click');
+      await flushPromises();
+
+      expect(card.emitted('approve')).toBeUndefined();
+      expect(confirmText(card)).toContain('could not be read');
+    });
   });
 
   it('asks again before saving the whole shell for the project from an unsandboxed discussion, saying what is at risk', async () => {

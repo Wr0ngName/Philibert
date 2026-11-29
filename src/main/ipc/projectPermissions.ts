@@ -30,10 +30,10 @@ export function setupProjectPermissionsIPC(projectPermissionService: ProjectPerm
     }
   });
 
-  ipcMain.handle(IPC_CHANNELS.CLAUDE_GET_WHOLE_SHELL_GRANTS, async (_event, workingDirectory: string) => {
+  ipcMain.handle(IPC_CHANNELS.CLAUDE_GET_WHOLE_SHELL_GRANTS, async (_event, workingDirectory: string | null) => {
     try {
       ensureService(projectPermissionService, 'ProjectPermissionService');
-      return projectPermissionService.wholeShellGrants(requireProject(workingDirectory));
+      return projectPermissionService.wholeShellGrants(workingDirectory === null ? null : requireProject(workingDirectory));
     } catch (error) {
       logger.error('Failed to read the saved shell grants', { error });
       throw toSettingsIpcError('Failed to read the saved shell grants', error);

@@ -60,8 +60,10 @@ interface SavedIndex {
  * 3: each entry's session id. 4: whether one with none lost it. 5: the
  * usage-limit wait in each summary. 6: an empty answer of Claude's no longer
  * taken for a reply, for whether one lost its session (isClaudeReply).
+ * 7: whether each is sandboxed, for which discussions a saved shell grant
+ * reaches unsandboxed (ConversationService.sandboxChoices).
  */
-const INDEX_VERSION = 6;
+const INDEX_VERSION = 7;
 /** Files looked at together during a refresh. */
 const STAT_BATCH = 64;
 /** Saving waits for writes to settle: a turn saves its conversation often. */

@@ -296,7 +296,7 @@ const electronAPI: ElectronAPI = {
     revokeProjectPermission: (workingDirectory: string, kind: ProjectPermissionEntry['kind'], value: string) =>
       ipcRenderer.invoke(IPC_CHANNELS.CLAUDE_REVOKE_PROJECT_PERMISSION, workingDirectory, kind, value),
 
-    getWholeShellGrants: (workingDirectory: string) =>
+    getWholeShellGrants: (workingDirectory: string | null) =>
       ipcRenderer.invoke(IPC_CHANNELS.CLAUDE_GET_WHOLE_SHELL_GRANTS, workingDirectory),
 
     onToolExecuted: (callback) => {
@@ -509,6 +509,7 @@ const electronAPI: ElectronAPI = {
     projectFolders: (autoArchiveDays) => ipcRenderer.invoke(IPC_CHANNELS.CONVERSATION_PROJECT_FOLDERS, autoArchiveDays),
 
     summary: (id: string) => ipcRenderer.invoke(IPC_CHANNELS.CONVERSATION_SUMMARY, id),
+    sandboxChoices: () => ipcRenderer.invoke(IPC_CHANNELS.CONVERSATION_SANDBOX_CHOICES),
 
     setArchived: (id: string, archived: boolean) =>
       ipcRenderer.invoke(IPC_CHANNELS.CONVERSATION_SET_ARCHIVED, id, archived),

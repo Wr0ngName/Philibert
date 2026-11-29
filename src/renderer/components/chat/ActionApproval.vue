@@ -7,10 +7,13 @@
 
 import { computed, onMounted, onUnmounted, ref } from 'vue';
 
-import { SANDBOXED_SHELL_SUMMARY, UNSANDBOXED_SHELL_SUMMARY, unsandboxedWholeShellWarning } from '@shared/sandbox';
+import { SANDBOXED_SHELL_SUMMARY, sandboxedWholeShellWarning, UNSANDBOXED_SHELL_SUMMARY, unsandboxedWholeShellWarning } from '@shared/sandbox';
 import type { PendingAction, FileEditDetails, BashCommandDetails, GenericToolDetails, PermissionOptionVariant, PermissionScope, PermissionScopeOption, PermissionContext } from '@shared/types';
 import type { IconName } from '../shared/Icon.vue';
 
+import { useConversationsStore } from '../../stores/conversations';
+import { useSettingsStore } from '../../stores/settings';
+import { logger } from '../../utils/logger';
 import Button from '../shared/Button.vue';
 import Icon from '../shared/Icon.vue';
 
@@ -50,10 +53,12 @@ const broadestScopeOption = computed(() => {
  * What a broad grant lets through, for its second click: every host
  * (allNetworkGrant), or a shell tool whole from a discussion running
  * unsandboxed — for this session, or saved for the project or everywhere.
- * Null when the option needs no confirming: a narrow one (this command), a
- * tool that is not a shell, or a shell allowed from inside the sandbox,
- * where its commands still reach only the sandbox; leaving the sandbox with
- * it allowed is what asks (SessionPermissionsDropdown, leavingSandboxWarning).
+ * Null when the option needs no confirming here: a narrow one (this
+ * command), a tool that is not a shell, or a shell allowed from inside the
+ * sandbox, where its commands still reach only the sandbox — saved for the
+ * project or everywhere, that one is looked at further (savedFromSandbox);
+ * leaving the sandbox with it allowed asks too (SessionPermissionsDropdown,
+ * leavingSandboxWarning).
  */
 function broadGrant(option: PermissionScopeOption): string | null {
   if (option.variant === 'all-network') return allNetworkGrant(option);
@@ -74,15 +79,47 @@ function allNetworkGrant(option: PermissionScopeOption): string {
   return `This lets commands and web fetches reach any site on the internet without asking, ${where}. Files stay as sandboxed as before.`;
 }
 
-/** The option waiting for a second click, with what it lets through. */
+/**
+ * What a shell allowed whole from inside the sandbox and saved, for the
+ * project or everywhere, lets through: the discussions it reaches that run
+ * unsandboxed — any now, and new ones where they start so
+ * (sandboxedWholeShellWarning). Null where none does.
+ */
+async function savedFromSandbox(option: PermissionScopeOption): Promise<string | null> {
+  const conversations = useConversationsStore();
+  const settings = useSettingsStore();
+  const grant = { toolName: props.action.toolName, scope: option.scope };
+  try {
+    const unsandboxed = await conversations.unsandboxedDiscussionCount(option.scope === 'project' ? settings.workingDirectory : null);
+    return sandboxedWholeShellWarning(grant, unsandboxed, !settings.sandbox.enabledByDefault);
+  } catch (err) {
+    // Not knowing which run unsandboxed, it is not saved unasked either.
+    logger.error('Failed to read which discussions run unsandboxed', { error: err });
+    return `Claude will run any ${grant.toolName} command without asking in ${option.scope === 'project' ? 'every discussion of this project' : 'every discussion'}, and which of them are not sandboxed could not be read: there, a command can change or delete any of your files, anywhere on this computer.`;
+  }
+}
+
+/** Whether an option is a shell allowed whole from inside the sandbox and saved: see savedFromSandbox. */
+function isSavedFromSandbox(option: PermissionScopeOption): boolean {
+  return !!props.action.shell?.sandboxed && !option.variant && option.scope !== 'session';
+}
+
+/**
+ * The option waiting for a second click, with what it lets through. A click
+ * made while savedFromSandbox looks is a first click too: it was made before
+ * any warning was shown.
+ */
 const confirming = ref<{ option: PermissionScopeOption; warning: string } | null>(null);
 
-/** Allow at an option's scope; one that grants broadly — a whole shell, every host — asks to be confirmed first (broadGrant). */
-function choose(option: PermissionScopeOption): void {
-  const warning = broadGrant(option);
-  if (warning && confirming.value?.option !== option) {
-    confirming.value = { option, warning };
-    return;
+/** Allow at an option's scope; one that grants broadly — a whole shell, every host — asks to be confirmed first (broadGrant, savedFromSandbox). */
+async function choose(option: PermissionScopeOption): Promise<void> {
+  if (confirming.value?.option !== option) {
+    let warning = broadGrant(option);
+    if (warning === null && isSavedFromSandbox(option)) warning = await savedFromSandbox(option);
+    if (warning) {
+      confirming.value = { option, warning };
+      return;
+    }
   }
   confirming.value = null;
   emit('approve', props.action.id, true, option.scope, option.variant);
@@ -137,7 +174,7 @@ function handleKeydown(event: KeyboardEvent) {
     // Shift+Enter = broadest scope always allow
     event.preventDefault();
     if (broadestScopeOption.value) {
-      choose(broadestScopeOption.value);
+      void choose(broadestScopeOption.value);
     } else {
       emit('approve', props.action.id, true);
     }
@@ -149,20 +186,20 @@ function handleKeydown(event: KeyboardEvent) {
     const sessionOption = scopeOptions.value.find((o) => o.scope === 'session' && !o.variant);
     if (sessionOption) {
       event.preventDefault();
-      choose(sessionOption);
+      void choose(sessionOption);
     }
   } else if (event.key === 'p' && hasScopeOptions.value) {
     // 'p' = allow for project
     const projectOption = scopeOptions.value.find((o) => o.scope === 'project' && !o.variant);
     if (projectOption) {
       event.preventDefault();
-      choose(projectOption);
+      void choose(projectOption);
     }
   } else if (event.key === 'A' && !event.shiftKey) {
     // Capital A = broadest scope always allow
     event.preventDefault();
     if (broadestScopeOption.value) {
-      choose(broadestScopeOption.value);
+      void choose(broadestScopeOption.value);
     } else {
       emit('approve', props.action.id, true);
     }

@@ -425,6 +425,31 @@ describe('projectFolders', () => {
   });
 });
 
+describe('sandboxChoices', () => {
+  it("lists every discussion's saved sandbox choice and folder, archived ones too, absent where it was saved without one", async () => {
+    const now = Date.now();
+    await store(conversation('in', now, { workingDirectory: '/work/web', sandboxed: true }));
+    await store(conversation('out', now - 1000, { workingDirectory: '/work/web', sandboxed: false }));
+    await store(conversation('old', now - 2000, { workingDirectory: '/work/api' }));
+    await service.setArchived('out', true);
+
+    expect((await service.sandboxChoices()).sort((a, b) => a.id.localeCompare(b.id))).toEqual([
+      { id: 'in', workingDirectory: '/work/web', sandboxed: true },
+      { id: 'old', workingDirectory: '/work/api' },
+      { id: 'out', workingDirectory: '/work/web', sandboxed: false },
+    ]);
+  });
+
+  it('follows a choice saved since', async () => {
+    await store(conversation('a', Date.now(), { sandboxed: true }));
+    expect(await service.sandboxChoices()).toMatchObject([{ id: 'a', sandboxed: true }]);
+
+    await store(conversation('a', Date.now(), { sandboxed: false }));
+
+    expect(await service.sandboxChoices()).toMatchObject([{ id: 'a', sandboxed: false }]);
+  });
+});
+
 describe('usage-limit waits', () => {
   const HOUR = 60 * 60 * 1000;
 

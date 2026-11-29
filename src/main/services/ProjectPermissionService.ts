@@ -68,14 +68,17 @@ export class ProjectPermissionService {
   /**
    * The shell tools allowed whole — any command, without asking — by a saved
    * rule that a discussion of this project gets: the project's settings
-   * files ('project') and Claude Code's user settings ('global'). The rule
-   * is the tool's name alone, as "Allow … in project" and "… everywhere"
-   * save it; a rule for some commands (`Bash(npm test)`) is not one.
+   * files ('project') and Claude Code's user settings ('global'); with no
+   * project, the user settings' only. The rule is the tool's name alone, as
+   * "Allow … in project" and "… everywhere" save it; a rule for some
+   * commands (`Bash(npm test)`) is not one.
    */
-  wholeShellGrants(workingDirectory: string, userSettings: string = userSettingsFile()): WholeShellGrant[] {
+  wholeShellGrants(workingDirectory: string | null, userSettings: string = userSettingsFile()): WholeShellGrant[] {
     const whole = (file: string): string[] =>
       this.toStrings(readJsonFile<RawSettings>(file).permissions?.allow).filter((rule) => SHELL_TOOLS.has(rule));
-    const project = new Set([...whole(getLocalSettingsPath(workingDirectory)), ...whole(getSharedSettingsPath(workingDirectory))]);
+    const project = new Set(workingDirectory === null
+      ? []
+      : [...whole(getLocalSettingsPath(workingDirectory)), ...whole(getSharedSettingsPath(workingDirectory))]);
     const global = new Set(whole(userSettings));
     return [
       ...[...project].map((toolName): WholeShellGrant => ({ toolName, scope: 'project' })),

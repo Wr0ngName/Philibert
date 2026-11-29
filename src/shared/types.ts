@@ -1419,7 +1419,11 @@ export type ConversationSummary = Pick<
   | 'restoredAt'
   | 'usageLimitWait'
   | 'sessionGone'
+  | 'sandboxed'
 >;
+
+/** A discussion's sandbox choice as saved (Conversation.sandboxed: absent for the app's default), and its folder. */
+export type DiscussionSandboxChoice = Pick<Conversation, 'id' | 'workingDirectory' | 'sandboxed'>;
 
 /** Where a page of the discussions list starts: after this entry, in newest-first order. */
 export interface ConversationListCursor {
@@ -2573,6 +2577,7 @@ export const IPC_CHANNELS = {
   CONVERSATION_PROJECT_FOLDERS: 'conversation:project-folders',
   /** One discussion's list entry, or null when there is no such discussion. */
   CONVERSATION_SUMMARY: 'conversation:summary',
+  CONVERSATION_SANDBOX_CHOICES: 'conversation:sandbox-choices',
   /** Archive a discussion, or bring it back. */
   CONVERSATION_SET_ARCHIVED: 'conversation:set-archived',
   CONVERSATION_SET_USAGE_LIMIT_WAIT: 'conversation:set-usage-limit-wait',

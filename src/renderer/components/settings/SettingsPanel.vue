@@ -12,11 +12,11 @@
  * keeps its state while another tab is looked at.
  */
 
-import type { AutoArchiveDays, CompletionNotifications, ExecutionMode, LogLevel, SessionRetention, SidebarLayout, UpdateChannel, UsageLimitWaitDays, WhisperModelId } from '@shared/types';
+import type { AutoArchiveDays, CompletionNotifications, ExecutionMode, LogLevel, SessionRetention, SidebarLayout, UpdateChannel, UsageLimitWaitDays, WhisperModelId, WholeShellGrant } from '@shared/types';
 import { AUTO_ARCHIVE_DAYS, CLAUDE_DEFAULT_SESSION_RETENTION_DAYS, DEFAULT_CONFIG, SESSION_RETENTION_STOPS, USAGE_LIMIT_WAIT_DAYS } from '@shared/types';
 import type { SettingsTab } from '@shared/settings-tabs';
 import { GENERAL_SETTINGS_TABS, SETTINGS_TABS } from '@shared/settings-tabs';
-import { sandboxListLines } from '@shared/sandbox';
+import { sandboxListLines, unsandboxedByDefaultWarning } from '@shared/sandbox';
 import { DEFAULT_WHISPER_MODEL, WHISPER_AUTO_LANGUAGE, WHISPER_MODELS } from '@shared/speech';
 import type { ClaudeCodePromptMode } from '@shared/system-prompt';
 import { ref, computed, nextTick, watch, onMounted } from 'vue';
@@ -219,6 +219,44 @@ const localSpeechEnabled = ref(false);
 const localSpeechModel = ref<WhisperModelId>(DEFAULT_WHISPER_MODEL);
 const localSpeechLanguage = ref(WHISPER_AUTO_LANGUAGE);
 const localSandboxDefault = ref(DEFAULT_CONFIG.sandbox.enabledByDefault);
+/** Starting new discussions unsandboxed, waiting for its confirming: what it would let through (unsandboxedByDefaultWarning). */
+const sandboxDefaultOffWarning = ref<string | null>(null);
+
+/**
+ * The shells allowed whole that new discussions out of the sandbox would
+ * run unasked, and in how many projects: the rules saved everywhere, and
+ * those of each project with a discussion, archived ones too.
+ */
+async function wholeShellGrantsForNewDiscussions(): Promise<{ grants: WholeShellGrant[]; projects: number }> {
+  const folders = await window.electron.conversation.projectFolders(settingsStore.config.autoArchiveDays);
+  const [everywhere, ...perProject] = await Promise.all([
+    window.electron.claude.getWholeShellGrants(null),
+    ...[...folders.active, ...folders.archived].map((dir) => window.electron.claude.getWholeShellGrants(dir)),
+  ]);
+  const inProjects = perProject.map((grants) => grants.filter((g) => g.scope === 'project'));
+  return { grants: [...everywhere, ...inProjects.flat()], projects: inProjects.filter((grants) => grants.length > 0).length };
+}
+
+/**
+ * Sandbox new discussions or not, as saved with the rest. Not sandboxing
+ * them while a shell is allowed whole asks first: their commands would run
+ * unasked, anywhere.
+ */
+async function setSandboxDefault(value: boolean): Promise<void> {
+  if (!value && sandboxDefaultOffWarning.value === null) {
+    try {
+      const { grants, projects } = await wholeShellGrantsForNewDiscussions();
+      sandboxDefaultOffWarning.value = unsandboxedByDefaultWarning(grants, projects);
+    } catch (err) {
+      // Not knowing what is allowed, it is not changed unasked either.
+      logger.error('Failed to read the shell grants before starting discussions unsandboxed', { error: err });
+      sandboxDefaultOffWarning.value = "Claude's allowed commands could not be read. Not sandboxed, a command can change or delete any of your files, anywhere on this computer.";
+    }
+    if (sandboxDefaultOffWarning.value !== null) return;
+  }
+  sandboxDefaultOffWarning.value = null;
+  localSandboxDefault.value = value;
+}
 /** The sandbox's lists as edited: one entry a line. */
 const localSandboxDomains = ref('');
 const localSandboxWrite = ref('');
@@ -455,6 +493,7 @@ function loadFromConfig(): void {
   localSpeechModel.value = saved.speechModel;
   localSpeechLanguage.value = saved.speechLanguage;
   localSandboxDefault.value = saved.sandbox.enabledByDefault;
+  sandboxDefaultOffWarning.value = null;
   localSandboxDomains.value = saved.sandbox.allowedDomains.join('\n');
   localSandboxWrite.value = saved.sandbox.allowWrite.join('\n');
 }
@@ -839,8 +878,35 @@ function cancel() {
                   :disabled="!sandboxUsable"
                   label="Toggle sandboxing new discussions"
                   data-testid="sandbox-default-toggle"
-                  @update:model-value="localSandboxDefault = $event"
+                  @update:model-value="setSandboxDefault"
                 />
+              </div>
+              <div
+                v-if="sandboxDefaultOffWarning"
+                role="alert"
+                data-testid="sandbox-default-off-confirm"
+              >
+                <p class="text-xs text-red-600 dark:text-red-400">
+                  {{ sandboxDefaultOffWarning }}
+                </p>
+                <div class="flex gap-2 mt-1.5">
+                  <Button
+                    size="sm"
+                    variant="danger"
+                    data-testid="sandbox-default-off"
+                    @click="setSandboxDefault(false)"
+                  >
+                    Start them unsandboxed
+                  </Button>
+                  <Button
+                    size="sm"
+                    variant="secondary"
+                    data-testid="sandbox-default-keep"
+                    @click="sandboxDefaultOffWarning = null"
+                  >
+                    Keep them sandboxed
+                  </Button>
+                </div>
               </div>
               <SandboxListFields
                 v-model:domains="localSandboxDomains"

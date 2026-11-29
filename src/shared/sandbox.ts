@@ -169,6 +169,38 @@ export function unsandboxedWholeShellWarning(grant: WholeShellGrant): string {
 }
 
 /**
+ * What saving a shell allowed whole from inside the sandbox lets through,
+ * for its confirming: the discussions it reaches that are not sandboxed —
+ * `unsandboxed` of them now, and new ones where they start unsandboxed.
+ * Null with neither, or for this session only: the sandbox holds every
+ * command it lets through.
+ */
+export function sandboxedWholeShellWarning(grant: WholeShellGrant, unsandboxed: number, newOnesUnsandboxed: boolean): string | null {
+  if (grant.scope === 'session' || (unsandboxed === 0 && !newOnesUnsandboxed)) return null;
+  const where = grant.scope === 'project' ? 'in every discussion of this project' : 'in every discussion';
+  const which = [
+    ...(unsandboxed > 0 ? [`${unsandboxed} of them ${unsandboxed === 1 ? 'is' : 'are'} not sandboxed`] : []),
+    ...(newOnesUnsandboxed ? ['new ones start unsandboxed'] : []),
+  ].join(', and ');
+  return `Claude will run any ${grant.toolName} command without asking ${where}. ${which.charAt(0).toUpperCase()}${which.slice(1)}: there, a command can ${UNASKED_RISK}.`;
+}
+
+/**
+ * What starting new discussions unsandboxed lets through, for its
+ * confirming: the shells allowed whole (WholeShellGrant: 'global', or
+ * 'project' in `projects` of them) whose commands would run there unasked
+ * and unconfined. Null with none.
+ */
+export function unsandboxedByDefaultWarning(grants: readonly WholeShellGrant[], projects: number): string | null {
+  if (grants.length === 0) return null;
+  const where = [
+    ...(grants.some((g) => g.scope === 'global') ? ['everywhere'] : []),
+    ...(projects > 0 ? [`in ${projects} project${projects === 1 ? '' : 's'}`] : []),
+  ].join(', and ');
+  return `New discussions will start unsandboxed, and Claude will run any ${shellNames(grants)} command in them without asking (you allowed it ${where}): a command can ${UNASKED_RISK}.`;
+}
+
+/**
  * The `sandbox` settings a discussion's Claude Code process starts with, in
  * the CLI's settings shape (the SDK's `sandbox` option, or `sandbox` in a
  * settings file).
