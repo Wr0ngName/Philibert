@@ -737,9 +737,13 @@ export class ClaudeCodeService {
     };
   }
 
-  /** The sandbox settings a session of these discussion settings runs under: see cliSandboxSettings. */
-  private async sandboxSettingsFor(settings: DiscussionSettings) {
-    return cliSandboxSettings(settings.sandboxed, await this.configService.getSandboxPreferences());
+  /** The sandbox settings a session of these discussion settings, in this folder, runs under: see cliSandboxSettings. */
+  private async sandboxSettingsFor(settings: DiscussionSettings, workingDirectory: string) {
+    return cliSandboxSettings(
+      settings.sandboxed,
+      await this.configService.getSandboxPreferences(),
+      await this.configService.getProjectSandbox(workingDirectory),
+    );
   }
 
   /** sendMessage, returning the uuid the message went under whatever it was. */
@@ -841,7 +845,7 @@ export class ClaudeCodeService {
     // its SDK session.
     const restartReason = existingSession && !existingSession.inputChannel.isClosed()
       ? existingSession.restartForPermissions
-        ?? (existingSession.sandboxKey !== JSON.stringify(await this.sandboxSettingsFor(settings))
+        ?? (existingSession.sandboxKey !== JSON.stringify(await this.sandboxSettingsFor(settings, workingDirectory))
           ? `sandbox changed: ${settings.sandboxed ? 'sandboxed' : 'not sandboxed'}`
           : undefined)
       : undefined;
@@ -1454,7 +1458,7 @@ export class ClaudeCodeService {
       // (the rules are given once it runs, below).
       const grantedMode = this.sessionPermissionCache.mode(conversationId, settings.sandboxed);
       const grantedDirectories = this.sessionPermissionCache.directories(conversationId, settings.sandboxed);
-      const sandbox = await this.sandboxSettingsFor(settings);
+      const sandbox = await this.sandboxSettingsFor(settings, workingDirectory);
 
       // Start query with AsyncIterable prompt — this keeps the process alive
       const queryIterator = query({

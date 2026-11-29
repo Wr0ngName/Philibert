@@ -7,8 +7,9 @@
  * typed, that a bad program path is called out before saving, and that a
  * failed save keeps the form open with its contents intact.
  *
- * `window.electron.mcp` is the process boundary, so it is the only thing
- * mocked; the store runs for real.
+ * `window.electron` is the process boundary, so it is the only thing
+ * mocked — `mcp`, and the folders of the discussions the store reads (none);
+ * the store runs for real.
  */
 
 import { mount, flushPromises } from '@vue/test-utils';
@@ -66,7 +67,10 @@ beforeEach(() => {
   mcpApi.getRuntimeInfo.mockResolvedValue({ platform: 'linux', bundledNodePath: null });
   mcpApi.checkCommand.mockResolvedValue({ ok: true });
 
-  (window as unknown as { electron: unknown }).electron = { mcp: mcpApi };
+  (window as unknown as { electron: unknown }).electron = {
+    mcp: mcpApi,
+    conversation: { projectFolders: vi.fn().mockResolvedValue({ active: [], archived: [] }) },
+  };
   setProject(PROJECT);
 });
 

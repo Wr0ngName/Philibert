@@ -16,7 +16,7 @@ import type { AutoArchiveDays, CompletionNotifications, ExecutionMode, LogLevel,
 import { AUTO_ARCHIVE_DAYS, CLAUDE_DEFAULT_SESSION_RETENTION_DAYS, DEFAULT_CONFIG, SESSION_RETENTION_STOPS, USAGE_LIMIT_WAIT_DAYS } from '@shared/types';
 import type { SettingsTab } from '@shared/settings-tabs';
 import { GENERAL_SETTINGS_TABS, SETTINGS_TABS } from '@shared/settings-tabs';
-import { isSandboxDomain, isSandboxPath } from '@shared/sandbox';
+import { sandboxListLines } from '@shared/sandbox';
 import { DEFAULT_WHISPER_MODEL, WHISPER_AUTO_LANGUAGE, WHISPER_MODELS } from '@shared/speech';
 import type { ClaudeCodePromptMode } from '@shared/system-prompt';
 import { ref, computed, nextTick, watch, onMounted } from 'vue';
@@ -38,6 +38,7 @@ import WindowsSandboxSetup from '../shared/WindowsSandboxSetup.vue';
 import AboutSection from './AboutSection.vue';
 import GlobalToolsPanel from './GlobalToolsPanel.vue';
 import ProjectSettingsPanel from './ProjectSettingsPanel.vue';
+import SandboxListFields from './SandboxListFields.vue';
 import SystemPromptFields from './SystemPromptFields.vue';
 import { choiceClasses } from './choice-classes';
 import { GENERAL_PROMPT_MODES } from './prompt-modes';
@@ -223,13 +224,6 @@ const localSandboxWrite = ref('');
 const isWindows = window.electron.platform === 'win32';
 const isLinux = window.electron.platform === 'linux';
 
-/** A list as typed, one entry a line, blank lines left out. */
-function sandboxLines(text: string): string[] {
-  return text.split('\n').map((line) => line.trim()).filter((line) => line.length > 0);
-}
-/** The lines the sandbox would not take: said under the box, and not saved. */
-const invalidSandboxDomains = computed(() => sandboxLines(localSandboxDomains.value).filter((d) => !isSandboxDomain(d)));
-const invalidSandboxWrite = computed(() => sandboxLines(localSandboxWrite.value).filter((p) => !isSandboxPath(p)));
 const authFormRef = ref<InstanceType<typeof AuthForm>>();
 
 /** Whether this build ships a whisper binary, and which models are cached. */
@@ -512,8 +506,8 @@ async function saveSettings() {
   await settingsStore.setUsageLimitWaitDays(localUsageLimitWaitDays.value);
   await settingsStore.setSandbox({
     enabledByDefault: localSandboxDefault.value,
-    allowedDomains: sandboxLines(localSandboxDomains.value),
-    allowWrite: sandboxLines(localSandboxWrite.value),
+    allowedDomains: sandboxListLines(localSandboxDomains.value),
+    allowWrite: sandboxListLines(localSandboxWrite.value),
   });
   await settingsStore.setUpdateChannel(localUpdateChannel.value);
   const effectiveMode = config.value.authMethod === 'oauth' ? localExecutionMode.value : 'sdk';
@@ -842,56 +836,15 @@ function cancel() {
                   label="Toggle sandboxing new discussions"
                 />
               </div>
-              <div>
-                <label
-                  for="sandbox-domains"
-                  class="block text-sm text-surface-700 dark:text-surface-300 mb-1"
-                >
-                  Sites sandboxed commands may reach without asking
-                </label>
-                <textarea
-                  id="sandbox-domains"
-                  v-model="localSandboxDomains"
-                  rows="3"
-                  class="input-base font-mono text-xs"
-                  placeholder="registry.npmjs.org&#10;*.github.com"
-                />
-                <div class="text-xs text-surface-500 dark:text-surface-400 mt-1">
-                  One a line: a host name, <code>*.</code> and a domain for its subdomains, or <code>*</code> alone for every host.
-                </div>
-                <div
-                  v-if="invalidSandboxDomains.length > 0"
-                  class="text-xs text-red-600 dark:text-red-400 mt-1"
-                  role="alert"
-                >
-                  Not a host name, and not saved: {{ invalidSandboxDomains.join(', ') }}
-                </div>
-              </div>
-              <div>
-                <label
-                  for="sandbox-write"
-                  class="block text-sm text-surface-700 dark:text-surface-300 mb-1"
-                >
-                  Other folders sandboxed commands may write to
-                </label>
-                <textarea
-                  id="sandbox-write"
-                  v-model="localSandboxWrite"
-                  rows="3"
-                  class="input-base font-mono text-xs"
-                  placeholder="~/.npm&#10;~/.cache"
-                />
-                <div class="text-xs text-surface-500 dark:text-surface-400 mt-1">
-                  One a line: an absolute path, or one starting with <code>~/</code>. It must exist already.
-                </div>
-                <div
-                  v-if="invalidSandboxWrite.length > 0"
-                  class="text-xs text-red-600 dark:text-red-400 mt-1"
-                  role="alert"
-                >
-                  Not an absolute path, and not saved: {{ invalidSandboxWrite.join(', ') }}
-                </div>
-              </div>
+              <SandboxListFields
+                v-model:domains="localSandboxDomains"
+                v-model:write="localSandboxWrite"
+                id-prefix="sandbox"
+                whose="sandboxed commands"
+              />
+              <p class="text-xs text-surface-500 dark:text-surface-400">
+                For every project. A project can add its own sites and folders, for its discussions only, in its settings.
+              </p>
             </div>
           </div>
 

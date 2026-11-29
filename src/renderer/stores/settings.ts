@@ -5,7 +5,7 @@
 import { defineStore } from 'pinia';
 import { ref, computed, toRaw } from 'vue';
 
-import { cleanSandboxPreferences, type SandboxPreferences } from '@shared/sandbox';
+import { cleanSandboxLists, cleanSandboxPreferences, type ProjectSandboxLists, type SandboxPreferences } from '@shared/sandbox';
 import type { ClaudeCodePromptMode, ProjectSystemPrompt } from '@shared/system-prompt';
 import type { AppConfig, AutoArchiveDays, CompletionNotifications, EffortLevel, ExecutionMode, LogLevel, ModalSize, SidebarLayout, ThinkingMode, UpdateChannel, UsageLimitWaitDays, WhisperModelId } from '@shared/types';
 import { DEFAULT_CONFIG } from '@shared/types';
@@ -244,6 +244,19 @@ export const useSettingsStore = defineStore('settings', () => {
     await saveConfig({ projectSystemPrompts: all });
   }
 
+  /**
+   * Save a project's own sandbox additions (ProjectSandboxLists), as the
+   * sandbox takes them; a project left with none is forgotten. Its
+   * discussions run under them from their next message.
+   */
+  async function setProjectSandbox(directory: string, lists: ProjectSandboxLists): Promise<void> {
+    const all = { ...toRaw(config.value.projectSandboxes) };
+    const clean = cleanSandboxLists(lists);
+    if (clean.allowedDomains.length > 0 || clean.allowWrite.length > 0) all[directory] = clean;
+    else delete all[directory];
+    await saveConfig({ projectSandboxes: all });
+  }
+
   function applyFontSize(size: number): void {
     if (typeof document !== 'undefined' && document.documentElement?.style) {
       document.documentElement.style.setProperty('--chat-font-size', `${size}px`);
@@ -362,6 +375,7 @@ export const useSettingsStore = defineStore('settings', () => {
     setClaudeCodePrompt,
     setCustomInstructions,
     setProjectSystemPrompt,
+    setProjectSandbox,
     setHistorySidebarWidth,
     setFilesSidebarWidth,
     setModalSize,

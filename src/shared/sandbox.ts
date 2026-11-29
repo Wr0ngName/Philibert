@@ -74,14 +74,42 @@ export function isSandboxPath(value: string): boolean {
 }
 
 /** The preferences with every list entry trimmed, deduplicated and valid. */
+/** A list as the sandbox takes it: trimmed, once each, only the entries `valid` takes. */
+function cleanList(values: unknown, valid: (v: string) => boolean): string[] {
+  if (!Array.isArray(values)) return [];
+  return [...new Set(values.filter((v): v is string => typeof v === 'string').map((v) => v.trim()).filter((v) => v.length > 0 && valid(v)))];
+}
+
 export function cleanSandboxPreferences(preferences: SandboxPreferences): SandboxPreferences {
-  const clean = (values: string[], valid: (v: string) => boolean) =>
-    [...new Set(values.map((v) => v.trim()).filter((v) => v.length > 0 && valid(v)))];
   return {
     enabledByDefault: preferences.enabledByDefault === true,
-    allowedDomains: clean(preferences.allowedDomains, isSandboxDomain),
-    allowWrite: clean(preferences.allowWrite, isSandboxPath),
+    ...cleanSandboxLists(preferences),
   };
+}
+
+/**
+ * A project's own additions to the sandbox, on top of the app's
+ * (SandboxPreferences): hosts its discussions' sandboxed commands may reach
+ * without asking, and folders outside its own they may write. Kept by project
+ * folder (AppConfig.projectSandboxes); a discussion in another project gets
+ * none of them.
+ */
+export interface ProjectSandboxLists {
+  allowedDomains: string[];
+  allowWrite: string[];
+}
+
+/** The lists as the sandbox takes them, whatever was sent or stored. */
+export function cleanSandboxLists(lists: Partial<Record<keyof ProjectSandboxLists, unknown>>): ProjectSandboxLists {
+  return {
+    allowedDomains: cleanList(lists.allowedDomains, isSandboxDomain),
+    allowWrite: cleanList(lists.allowWrite, isSandboxPath),
+  };
+}
+
+/** A list as typed in a box, one entry a line, blank lines left out. */
+export function sandboxListLines(text: string): string[] {
+  return text.split('\n').map((line) => line.trim()).filter((line) => line.length > 0);
 }
 
 /** What a sandboxed shell command may do, as the approval card says it. */
@@ -107,20 +135,27 @@ export const UNSANDBOXED_SHELL_SUMMARY =
  * - `failIfUnavailable: true`: a sandbox that cannot start stops the
  *   discussion with an error; it never runs the commands unsandboxed (P11b).
  *
+ * The hosts and folders are the app's and the discussion's project's
+ * (ProjectSandboxLists) together. Writable besides them: the discussion's
+ * folder and the folders granted to its session (additionalDirectories) —
+ * measured on CLI 2.1.280, a sandboxed `touch` in a granted folder succeeds,
+ * and fails with "Read-only file system" in one not granted.
+ *
  * Not sandboxed, `enabled: false` is given all the same, so a sandbox the
  * user's own Claude Code settings turn on does not make the discussion's
  * commands behave otherwise than the discussion says: these are the flag
  * layer, above the user's settings.
  */
-export function cliSandboxSettings(sandboxed: boolean, preferences: SandboxPreferences) {
+export function cliSandboxSettings(sandboxed: boolean, preferences: SandboxPreferences, project?: ProjectSandboxLists) {
   if (!sandboxed) return { enabled: false };
+  const both = (app: string[], own: string[] = []) => [...new Set([...app, ...own])];
   return {
     enabled: true,
     failIfUnavailable: true,
     allowUnsandboxedCommands: false,
     autoAllowBashIfSandboxed: false,
-    network: { allowedDomains: [...preferences.allowedDomains] },
-    filesystem: { allowWrite: [...preferences.allowWrite] },
+    network: { allowedDomains: both(preferences.allowedDomains, project?.allowedDomains) },
+    filesystem: { allowWrite: both(preferences.allowWrite, project?.allowWrite) },
   };
 }
 

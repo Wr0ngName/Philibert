@@ -3955,6 +3955,48 @@ describe('ClaudeCodeService', () => {
         await Promise.all([sent.catch(() => {}), again.catch(() => {})]);
       });
 
+      it('adds the project\'s own sites and folders to a discussion in that project, and not to one in another', async () => {
+        await configService.setConfig({
+          sandbox: { enabledByDefault: true, allowedDomains: ['example.com'], allowWrite: ['/srv/cache'] },
+          projectSandboxes: { '/home/user/a': { allowedDomains: ['a.example', 'example.com'], allowWrite: ['/srv/a-data'] } },
+        });
+        const inA = heldSession();
+        const sentA = service.sendMessage(TEST_CONV_ID, 'Hello', '/home/user/a', undefined, undefined, SANDBOXED);
+        await tick();
+        const inB = heldSession();
+        const sentB = service.sendMessage('conv-in-b', 'Hello', '/home/user/b', undefined, undefined, SANDBOXED);
+        await tick();
+
+        expect(inA.captured.options?.sandbox).toMatchObject({
+          network: { allowedDomains: ['example.com', 'a.example'] },
+          filesystem: { allowWrite: ['/srv/cache', '/srv/a-data'] },
+        });
+        expect(inB.captured.options?.sandbox).toMatchObject({
+          network: { allowedDomains: ['example.com'] },
+          filesystem: { allowWrite: ['/srv/cache'] },
+        });
+        inA.release();
+        inB.release();
+        await Promise.all([sentA, sentB]);
+      });
+
+      it('starts a discussion again when its project\'s own folders change', async () => {
+        const first = heldSession();
+        const sent = service.sendMessage(TEST_CONV_ID, 'Hello', '/home/user/a', undefined, undefined, SANDBOXED);
+        await tick();
+
+        await configService.setConfig({ projectSandboxes: { '/home/user/a': { allowedDomains: [], allowWrite: ['/srv/a-data'] } } });
+        const second = heldSession();
+        const again = service.sendMessage(TEST_CONV_ID, 'Next', '/home/user/a', undefined, undefined, SANDBOXED);
+        await tick();
+
+        expect(mockQuery).toHaveBeenCalledTimes(2);
+        expect(second.captured.options?.sandbox).toMatchObject({ filesystem: { allowWrite: ['/srv/a-data'] } });
+        first.release();
+        second.release();
+        await Promise.all([sent.catch(() => {}), again.catch(() => {})]);
+      });
+
       it('approves a sandboxed command that asked to leave the sandbox without the request, and says so on its card', async () => {
         const { release, captured } = heldSession();
         const sent = service.sendMessage(TEST_CONV_ID, 'Hello', '/home/user', undefined, undefined, SANDBOXED);

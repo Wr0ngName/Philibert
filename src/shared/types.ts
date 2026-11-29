@@ -2,7 +2,7 @@
  * Shared types used across main, preload, and renderer processes
  */
 
-import { defaultSandboxPreferences, type SandboxPreferences } from './sandbox';
+import { defaultSandboxPreferences, type ProjectSandboxLists, type SandboxPreferences } from './sandbox';
 import type { ClaudeCodePromptMode, ProjectSystemPrompt, SystemPromptChoice } from './system-prompt';
 
 /**
@@ -1139,6 +1139,8 @@ export interface AppConfig {
   projectSystemPrompts: Record<string, ProjectSystemPrompt>;
   /** The shell sandbox: whether new discussions start in it, and what it lets commands do (@shared/sandbox). */
   sandbox: SandboxPreferences;
+  /** Each project's own additions to the sandbox, by folder; a folder not listed adds none. */
+  projectSandboxes: Record<string, ProjectSandboxLists>;
 }
 
 /**
@@ -1185,6 +1187,7 @@ export const DEFAULT_CONFIG: AppConfig = {
   customInstructions: '',
   projectSystemPrompts: {},
   sandbox: defaultSandboxPreferences(),
+  projectSandboxes: {},
 };
 
 // Conversation types

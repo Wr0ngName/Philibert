@@ -162,7 +162,11 @@ export class ChannelService {
       const bridge = await this.ensureBridge();
 
       let active = this.sessions.get(conversationId);
-      const sandbox = cliSandboxSettings(settings.sandboxed, await this.configService.getSandboxPreferences());
+      const sandbox = cliSandboxSettings(
+        settings.sandboxed,
+        await this.configService.getSandboxPreferences(),
+        await this.configService.getProjectSandbox(workingDirectory),
+      );
       if (active?.session.isRunning && JSON.stringify(active.session.sandbox) !== JSON.stringify(sandbox)) {
         const resumeFrom = resumeSessionId ?? active.session.sessionId ?? undefined;
         logger.info('Restarting channel session: its sandbox changed', {

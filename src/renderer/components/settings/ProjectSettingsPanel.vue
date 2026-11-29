@@ -19,6 +19,7 @@ import { baseName } from '../../utils/path';
 import Icon from '../shared/Icon.vue';
 import McpServersPanel from './McpServersPanel.vue';
 import ProjectPermissionsList from './ProjectPermissionsList.vue';
+import ProjectSandboxSettings from './ProjectSandboxSettings.vue';
 import ProjectSystemPromptSettings from './ProjectSystemPromptSettings.vue';
 import ProjectToolsList from './ProjectToolsList.vue';
 
@@ -78,6 +79,7 @@ const projectName = computed(() => (projectDir.value ? baseName(projectDir.value
 
     <template v-else>
       <ProjectSystemPromptSettings />
+      <ProjectSandboxSettings />
       <McpServersPanel scope="project" />
       <ProjectToolsList @open-global="emit('open-global')" />
       <ProjectPermissionsList />

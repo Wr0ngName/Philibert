@@ -6,7 +6,13 @@
 import { safeStorage, dialog } from 'electron';
 
 import { DEFAULT_EFFORT, isEffortLevel } from '../../shared/effort';
-import { cleanSandboxPreferences, defaultSandboxPreferences, type SandboxPreferences } from '../../shared/sandbox';
+import {
+  cleanSandboxLists,
+  cleanSandboxPreferences,
+  defaultSandboxPreferences,
+  type ProjectSandboxLists,
+  type SandboxPreferences,
+} from '../../shared/sandbox';
 import { DEFAULT_WHISPER_MODEL, WHISPER_AUTO_LANGUAGE } from '../../shared/speech';
 import { AppConfig, AuthMethod, CompletionNotifications, DEFAULT_CONFIG, EffortLevel, ExecutionMode, LogLevel, ThinkingMode, UpdateChannel, WhisperModelId } from '../../shared/types';
 import { ConfigurationError, ERROR_CODES } from '../errors';
@@ -51,6 +57,7 @@ interface StoredConfig {
   strictModelEnforcement: boolean;
   autoContinueAtUsageLimit: boolean;
   sandbox?: SandboxPreferences;
+  projectSandboxes?: Record<string, ProjectSandboxLists>;
 }
 
 /**
@@ -192,6 +199,7 @@ export class ConfigService {
       apiKey,
       oauthToken,
       sandbox: this.sandboxPreferencesFrom(storedConfig.sandbox),
+      projectSandboxes: this.projectSandboxesFrom(storedConfig.projectSandboxes),
     };
   }
 
@@ -220,6 +228,27 @@ export class ConfigService {
   }
 
   /**
+   * Every project's own sandbox additions as stored, each cleaned as the
+   * sandbox takes it; a project left with no entry is dropped.
+   */
+  private projectSandboxesFrom(stored: unknown): Record<string, ProjectSandboxLists> {
+    if (!stored || typeof stored !== 'object' || Array.isArray(stored)) return {};
+    const projects: Record<string, ProjectSandboxLists> = {};
+    for (const [folder, lists] of Object.entries(stored as Record<string, unknown>)) {
+      if (!lists || typeof lists !== 'object') continue;
+      const clean = cleanSandboxLists(lists as Partial<Record<keyof ProjectSandboxLists, unknown>>);
+      if (clean.allowedDomains.length > 0 || clean.allowWrite.length > 0) projects[folder] = clean;
+    }
+    return projects;
+  }
+
+  /** What a project adds to the sandbox for its discussions: see ProjectSandboxLists. */
+  async getProjectSandbox(folder: string): Promise<ProjectSandboxLists> {
+    await this.ensureInitialized();
+    return this.projectSandboxesFrom(this.store?.get('projectSandboxes'))[folder] ?? { allowedDomains: [], allowWrite: [] };
+  }
+
+  /**
    * Update configuration (partial update)
    */
   async setConfig(config: Partial<AppConfig>): Promise<void> {
@@ -229,6 +258,7 @@ export class ConfigService {
     const { apiKey, oauthToken, ...rest } = config;
     // Stored as the sandbox will take it, whatever the caller sent.
     if (rest.sandbox !== undefined) rest.sandbox = this.sandboxPreferencesFrom(rest.sandbox);
+    if (rest.projectSandboxes !== undefined) rest.projectSandboxes = this.projectSandboxesFrom(rest.projectSandboxes);
 
     // Store API key securely if provided
     if (apiKey !== undefined) {

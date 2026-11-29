@@ -295,6 +295,21 @@ describe('ConfigService', () => {
       expect((await service.getSandboxPreferences()).enabledByDefault).toBe(false);
     });
 
+    it('stores each project\'s own lists as the sandbox takes them, forgetting a project left with none', async () => {
+      await service.ensureInitialized();
+      await service.setConfig({
+        projectSandboxes: {
+          '/p/a': { allowedDomains: [' a.example ', 'a.example', 'https://bad/x'], allowWrite: ['relative', '/srv/a'] },
+          '/p/empty': { allowedDomains: ['https://bad/x'], allowWrite: [] },
+        },
+      });
+
+      expect(mockStoreData.get('projectSandboxes')).toEqual({ '/p/a': { allowedDomains: ['a.example'], allowWrite: ['/srv/a'] } });
+      expect(await service.getProjectSandbox('/p/a')).toEqual({ allowedDomains: ['a.example'], allowWrite: ['/srv/a'] });
+      expect(await service.getProjectSandbox('/p/other')).toEqual({ allowedDomains: [], allowWrite: [] });
+      expect((await service.getConfig()).projectSandboxes).toEqual({ '/p/a': { allowedDomains: ['a.example'], allowWrite: ['/srv/a'] } });
+    });
+
     it('stores the lists as the sandbox takes them: trimmed, once each, only hosts and absolute paths', async () => {
       await service.ensureInitialized();
       await service.setConfig({
