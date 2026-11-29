@@ -25,6 +25,7 @@ import {
   PermissionSuggestionInfo,
   PermissionScope,
   PermissionScopeOption,
+  PermissionOptionVariant,
   PermissionContext,
   AskUserQuestionAction,
   AskUserQuestionDetails,
@@ -37,23 +38,10 @@ import type ConfigService from '../ConfigService';
 
 import type { SessionPermissionCache } from './SessionPermissionCache';
 import type { CanUseToolRequest } from './can-use-tool-requests';
+import { FILE_WRITE_TOOLS } from './file-protection';
+import { grantLabel } from './grant-label';
 import { parseGenericToolInput, buildGenericToolDescription } from './tool-input-parser';
 
-/**
- * A path in one form, whichever form it came in: as a tool takes it
- * (`C:\Users\k\x`, `/home/k/x`) or as the CLI writes it in a rule
- * (`//c/Users/k/x/**`, `//home/k/x`) — slashes forward, a drive as `/c`, no
- * trailing glob or slash — so the two can be compared.
- */
-export function comparablePath(path: string): string {
-  return path
-    .replace(/\\/g, '/')
-    .replace(/^([a-zA-Z]):\//, (_, drive: string) => `/${drive.toLowerCase()}/`)
-    .replace(/^\/\/+/, '/')
-    .replace(/^\/([a-zA-Z])\//, (_, drive: string) => `/${drive.toLowerCase()}/`)
-    .replace(/\/\*+$/, '')
-    .replace(/\/+$/, '');
-}
 
 /**
  * What a network ask from a sandboxed command can grant, for the session or
@@ -71,32 +59,6 @@ function networkSuggestions(ruleContent: string): PermissionUpdate[] {
   ];
 }
 
-/**
- * A network ask's options, host first: `s` and `p` allow the host asked
- * for, and every host is its own option (`all-network`), confirmed on the
- * card before it is granted.
- */
-function networkPermissionInfo(host: string): PermissionSuggestionInfo {
-  const where = { session: 'for this session', project: 'in every discussion of this project' } as const;
-  const scopeOptions: PermissionScopeOption[] = (['session', 'project'] as const).flatMap((scope) => {
-    const at = scope === 'session' ? 'this session' : 'in project';
-    return [
-      { scope, label: `Allow ${host} ${at}`, description: `Let commands and web fetches reach ${host} ${where[scope]}` },
-      {
-        scope,
-        variant: 'all-network' as const,
-        label: `Allow all network access ${at}`,
-        description: `Let commands and web fetches reach any host ${where[scope]}`,
-      },
-    ];
-  });
-  return {
-    alwaysAllowLabel: `Allow ${host} in project`,
-    description: scopeOptions.map((o) => o.description).join('; '),
-    scope: 'project',
-    scopeOptions,
-  };
-}
 
 /** Prefix used by Claude Code for user messages that answer an AskUserQuestion */
 export const ASK_USER_QUESTION_PREFIX = '[User answered AskUserQuestion]:';
@@ -104,17 +66,27 @@ export const ASK_USER_QUESTION_PREFIX = '[User answered AskUserQuestion]:';
 /**
  * Internal representation of a pending permission request
  */
+/**
+ * What an ask's options are built from: Claude Code's suggestions, made into
+ * the project and session options (withProjectScopeSuggestions), and its own
+ * narrower rules for the project and the session.
+ */
+interface OfferedGrants {
+  suggestions: PermissionUpdate[];
+  narrowProject?: PermissionUpdate[];
+  narrowSession?: PermissionUpdate[];
+}
+
 interface PendingPermission {
   actionId: string;
   toolName: string;
   input: Record<string, unknown>;
   resolve: (result: PermissionResult) => void;
   reject: (error: Error) => void;
-  suggestions?: PermissionUpdate[];
-  /** What the project's narrow option grants: see withProjectScopeSuggestions. */
-  narrowProject?: PermissionUpdate[];
-  /** What the session's narrow option grants: see withProjectScopeSuggestions. */
-  narrowSession?: PermissionUpdate[];
+  /** What the options are built from: see OfferedGrants. */
+  offered?: OfferedGrants;
+  /** The options the card offered: an answer grants only one of these (optionUpdates). */
+  options?: PermissionScopeOption[];
   /** Allowed once at most: see PendingAction.onceOnly. */
   onceOnly?: boolean;
   /** Only the person may answer it: see noteCanUseToolRequest. */
@@ -299,19 +271,21 @@ export class PermissionManager {
       // it would write grants more than this one action — or that only the
       // person may approve it, the card offers allowing it once, and nothing
       // more.
-      const offered = onceOnly
+      const isFileTool = !!FILE_WRITE_TOOLS[toolName];
+      const offered: OfferedGrants | undefined = onceOnly
         ? undefined
         : networkHost
           ? { suggestions: networkSuggestions(networkRuleContent(networkHost)) }
-          : this.withProjectScopeSuggestions(toolName, options.suggestions);
-      const suggestions = offered?.suggestions;
-      const narrowProject = offered?.narrowProject;
-      const narrowSession = offered?.narrowSession;
+          : isFileTool
+            ? { suggestions: options.suggestions ?? [] }
+            : this.withProjectScopeSuggestions(toolName, options.suggestions);
       const permissionInfo = !offered
         ? undefined
         : networkHost
-          ? networkPermissionInfo(networkHost)
-          : this.describePermissionSuggestions(toolName, offered.suggestions, input, offered.narrowProject, offered.narrowSession);
+          ? this.networkPermissionInfo(networkHost, offered)
+          : isFileTool
+            ? this.fileToolPermissionInfo(offered.suggestions)
+            : this.describePermissionSuggestions(toolName, offered, input);
       const permissionContext: PermissionContext | undefined =
         (options.blockedPath || options.decisionReason)
           ? {
@@ -345,9 +319,8 @@ export class PermissionManager {
           input,
           resolve,
           reject,
-          suggestions,
-          ...(narrowProject ? { narrowProject } : {}),
-          ...(narrowSession ? { narrowSession } : {}),
+          ...(offered ? { offered } : {}),
+          ...(permissionInfo ? { options: permissionInfo.scopeOptions } : {}),
           ...(onceOnly ? { onceOnly: true } : {}),
           ...(manualApprovalRequired ? { manualApprovalRequired: true } : {}),
         };
@@ -713,273 +686,76 @@ export class PermissionManager {
   }
 
   /**
-   * A rule as the approval card names it: "this exact command" when its
-   * content is the request's own command line — which can be any length, and
-   * is shown above the buttons already — and otherwise the tool and content,
-   * e.g. `Bash (npm run test:*)`.
-   */
-  private ruleText(rule: { toolName: string; ruleContent?: string }, input?: Record<string, unknown>): string {
-    const detail = this.ruleDetail(rule, input);
-    if (!detail) return rule.toolName;
-    return detail === 'this exact command' ? detail : `${rule.toolName} (${detail})`;
-  }
-
-  /**
-   * What a set of rules covers, short enough for a button. The CLI splits a
-   * command line into one rule per command in it ("[ -s \"$f\" ]", a whole
-   * grep with its path, "sleep 2", a whole cat with its path): those are
-   * pieces of the line shown in full above the buttons, so they are counted,
-   * not written out again — written out, they made a button three lines
-   * long. A rule that says something the line does not — a prefix
-   * ("npm run:*"), a domain, a path — is still named, as ruleText names it.
-   */
-  private rulesText(rules: { toolName: string; ruleContent?: string }[], input?: Record<string, unknown>): string {
-    // By the rule, not by finding its text in the line: the CLI writes the
-    // command with its variables filled in and its own quoting (the line's
-    // `cat "$f"` came back as `cat 'C:\…\bjm82j1ga.output'`, main.log
-    // 2026-11-05), so the text is not there to find.
-    // A prefix is the CLI's `<prefix> *`, or `<prefix>:*` as it used to
-    // write it: the star last, after a space or a colon (CLI 2.1.280, its
-    // rule suggestions and matcher). A star anywhere else is the command's
-    // own — a glob, a regex such as grep's `[^/]*\.md$` (main.log,
-    // 2026-11-26 16:02:40) — and the rule is still a piece of the line.
-    const isPiece = (rule: { toolName: string; ruleContent?: string }) => {
-      const content = rule.ruleContent?.trim();
-      return !!content && SHELL_TOOLS.has(rule.toolName) && !/[ :]\*$/.test(content);
-    };
-    const pieces = rules.filter(isPiece);
-    if (pieces.length === 0 || (rules.length === 1 && this.ruleDetail(rules[0], input) === 'this exact command')) {
-      return rules.map((r) => this.ruleText(r, input)).join(', ');
-    }
-    const counted = pieces.length === 1 ? 'this command of the line' : `these ${pieces.length} commands of the line`;
-    const named = rules.filter((r) => !isPiece(r)).map((r) => this.ruleText(r, input));
-    return [counted, ...named].join(', ');
-  }
-
-  /**
-   * What a rule covers, short enough for a button: "this exact command" for
-   * the request's own command line, "this file" / "this folder" for a path
-   * that is the request's file or holds it, `…/<name>` for any other path,
-   * and the rule as written otherwise (a prefix, a domain). The command and
-   * the path are shown in full above the buttons already; repeating them
-   * made buttons as wide as the path.
-   */
-  private ruleDetail(rule: { ruleContent?: string }, input?: Record<string, unknown>): string | null {
-    const content = rule.ruleContent?.trim();
-    if (!content) return null;
-    if (typeof input?.command === 'string' && content === input.command.trim()) return 'this exact command';
-    return this.pathDetail(content, input) ?? content;
-  }
-
-  /** A path as "this file", "this folder" or `…/<name>`; null when it is not a path. */
-  private pathDetail(path: string, input?: Record<string, unknown>): string | null {
-    if (!/^(\/|~|[a-zA-Z]:[\\/])/.test(path)) return null;
-    const target = comparablePath(path);
-    const requested = [input?.file_path, input?.notebook_path, input?.path]
-      .find((p): p is string => typeof p === 'string' && p.length > 0);
-    if (requested) {
-      const file = comparablePath(requested);
-      if (file === target && !/\*$/.test(path)) return 'this file';
-      if (file.startsWith(`${target}/`) || file === target) return 'this folder';
-    }
-    const name = target.split('/').filter(Boolean).pop();
-    return name ? `…/${name}` : path;
-  }
-
-  /**
-   * Parse SDK permission suggestions into per-scope options
-   * for display in the action approval UI.
+   * The options an ask offers besides "Allow" (once), each labelled from
+   * exactly what it grants (grant-label, optionUpdates). Narrower first:
    *
-   * Groups suggestions by scope and creates a button option for each:
-   * - 'session' → session scope (temporary, this session only)
-   * - 'projectSettings' / 'localSettings' → project scope (stored per project)
-   * - 'userSettings' → global scope (stored in user settings, applies everywhere)
+   * - for a scope with the CLI's own narrower rules (this command, a prefix,
+   *   a path): those rules (`narrow`);
+   * - the scope's whole grant: the tool whole, and what the CLI suggested
+   *   with it for that scope (folders, other rules);
+   *
+   * for this discussion ("session"), the project, and every project where
+   * the CLI suggests one. An option that would grant nothing is left out —
+   * a mode alone is not a grant (DiscussionSettings.editWithoutAsking).
    */
   private describePermissionSuggestions(
     toolName: string,
-    suggestions: PermissionUpdate[],
+    offered: OfferedGrants,
     input?: Record<string, unknown>,
-    narrowProject?: PermissionUpdate[],
-    narrowSession?: PermissionUpdate[],
-  ): PermissionSuggestionInfo | undefined {
-    const SCOPE_PRIORITY: Record<PermissionScope, number> = { session: 0, project: 1, global: 2 };
-    const SCOPE_LABELS: Record<PermissionScope, string> = {
-      session: 'for this session',
-      project: 'for this project',
-      global: 'globally',
-    };
-
-    // Group suggestions by scope, collecting tool names, rule conditions, and directories per scope
-    const scopeGroups: Record<PermissionScope, {
-      toolNames: Set<string>;
-      ruleDetails: string[];    // e.g., 'Bash: command contains "git"'
-      directories: string[];    // e.g., '/home/user/project'
-      descriptions: string[];   // Full human-readable descriptions
-    }> = {
-      session: { toolNames: new Set(), ruleDetails: [], directories: [], descriptions: [] },
-      project: { toolNames: new Set(), ruleDetails: [], directories: [], descriptions: [] },
-      global: { toolNames: new Set(), ruleDetails: [], directories: [], descriptions: [] },
-    };
-
-    // Also track globally for legacy fields
-    const allToolNames = new Set<string>();
-    let broadestScope: PermissionScope = 'session';
-
-    for (const suggestion of suggestions) {
-      const scope = this.mapDestinationToScope(suggestion.destination);
-      const group = scopeGroups[scope];
-
-      if (SCOPE_PRIORITY[scope] > SCOPE_PRIORITY[broadestScope]) {
-        broadestScope = scope;
-      }
-
-      if (suggestion.type === 'addRules' || suggestion.type === 'replaceRules' || suggestion.type === 'removeRules') {
-        for (const rule of suggestion.rules) {
-          group.toolNames.add(rule.toolName);
-          allToolNames.add(rule.toolName);
-          if (rule.ruleContent) {
-            group.ruleDetails.push(this.ruleDetail(rule, input) ?? rule.ruleContent);
-          }
-        }
-        if (suggestion.type === 'addRules') {
-          const ruleDescParts = suggestion.rules.map((r) => this.ruleText(r, input));
-          group.descriptions.push(`Allow ${ruleDescParts.join(', ')} ${SCOPE_LABELS[scope]}`);
-        }
-      } else if (suggestion.type === 'addDirectories') {
-        group.directories.push(...suggestion.directories);
-        const dirs = suggestion.directories.map((d) => this.pathDetail(d, input) ?? d).join(', ');
-        group.descriptions.push(`Add directories: ${dirs}`);
-      } else if (suggestion.type === 'setMode') {
-        group.descriptions.push(`Set mode: ${suggestion.mode}`);
-      }
-    }
-
-    // If no tool names found in any rules, use the requesting tool name
-    if (allToolNames.size === 0) {
-      allToolNames.add(toolName);
-      // Add to each non-empty scope group as well
-      for (const scope of (['session', 'project', 'global'] as PermissionScope[])) {
-        if (scopeGroups[scope].descriptions.length > 0) {
-          scopeGroups[scope].toolNames.add(toolName);
-        }
-      }
-    }
-
-    // Build per-scope options (only for scopes that have suggestions)
-    const scopeOptions: PermissionScopeOption[] = [];
-    const SCOPE_ORDER: PermissionScope[] = ['session', 'project', 'global'];
-
-    for (const scope of SCOPE_ORDER) {
-      const group = scopeGroups[scope];
-      // A scope has content if it has tool names or descriptions
-      const hasSuggestions = suggestions.some(
-        (s) => this.mapDestinationToScope(s.destination) === scope
-      );
-
-      if (!hasSuggestions) continue;
-
-      const scopeToolNames = group.toolNames.size > 0 ? group.toolNames : allToolNames;
-      const toolLabel = scopeToolNames.size === 1 ? [...scopeToolNames][0] : `${scopeToolNames.size} tools`;
-
-      // Build label: include rule conditions and directory paths for clarity
-      let label: string;
-      const hasRuleDetails = group.ruleDetails.length > 0;
-      const hasDirectories = group.directories.length > 0;
-
-      // For button labels with conditions: "Allow Bash (command contains 'git') in project"
-      let detailSuffix = '';
-      if (hasRuleDetails && scopeToolNames.size === 1) {
-        // Single tool with rule content — show the condition
-        detailSuffix = ` (${group.ruleDetails[0]})`;
-      }
-      if (hasDirectories) {
-        const dirList = group.directories.length <= 2
-          ? group.directories.map((d) => this.pathDetail(d, input) ?? d).join(', ')
-          : `${group.directories.length} directories`;
-        detailSuffix += detailSuffix ? ` + ${dirList}` : ` (${dirList})`;
-      }
-
-      switch (scope) {
-        case 'session':
-          label = `Allow ${toolLabel}${detailSuffix} this session`;
-          break;
-        case 'project':
-          label = `Allow ${toolLabel}${detailSuffix} in project`;
-          break;
-        case 'global':
-          label = `Always allow ${toolLabel}${detailSuffix}`;
-          break;
-      }
-
-      const description = group.descriptions.length > 0
-        ? group.descriptions.join('; ')
-        : `Allow ${toolLabel} (${scope} scope)`;
-
-      scopeOptions.push({ scope, label, description });
-
-      // The project's second option: only what the CLI itself suggested.
-      if (scope === 'project' && narrowProject) {
-        scopeOptions.push(this.narrowOption('project', narrowProject, input));
-      }
-    }
-
-    // Ensure a session scope option always exists (for tools where SDK only provides project/global)
-    if (!scopeOptions.some(o => o.scope === 'session')) {
-      scopeOptions.unshift({
-        scope: 'session',
-        label: `Allow ${toolName} this session`,
-        description: `Allow ${toolName} for this session`,
-      });
-    }
-
-    // The session's second option, right after its first: the CLI's own
-    // narrower rules, for this session only.
-    if (narrowSession) {
-      const at = scopeOptions.findIndex((o) => o.scope === 'session');
-      scopeOptions.splice(at + 1, 0, this.narrowOption('session', narrowSession, input));
-    }
-
-    // Legacy fields: broadest scope label
-    const globalToolLabel = allToolNames.size === 1 ? [...allToolNames][0] : `${allToolNames.size} tools`;
-    let alwaysAllowLabel: string;
-    switch (broadestScope) {
-      case 'session':
-        alwaysAllowLabel = `Allow ${globalToolLabel} this session`;
-        break;
-      case 'project':
-        alwaysAllowLabel = `Allow ${globalToolLabel} in this project`;
-        break;
-      case 'global':
-        alwaysAllowLabel = `Always allow ${globalToolLabel}`;
-        break;
-    }
-
-    const allDescriptions = Object.values(scopeGroups).flatMap((g) => g.descriptions);
-    const description = allDescriptions.length > 0
-      ? allDescriptions.join('; ')
-      : `Allow ${globalToolLabel} (${broadestScope} scope)`;
-
-    return {
-      alwaysAllowLabel,
-      description,
-      scope: broadestScope,
-      scopeOptions,
-    };
+  ): PermissionSuggestionInfo {
+    const scopes = (['session', 'project', 'global'] as const).filter((scope) =>
+      scope === 'session' || offered.suggestions.some((s) => this.mapDestinationToScope(s.destination) === scope));
+    const candidates: Array<Omit<PermissionScopeOption, 'label'>> = scopes.flatMap((scope) => [
+      ...((scope === 'session' && offered.narrowSession) || (scope === 'project' && offered.narrowProject)
+        ? [{ scope, variant: 'narrow' as const }]
+        : []),
+      { scope },
+    ]);
+    const scopeOptions = candidates.flatMap((option): PermissionScopeOption[] => {
+      const updates = this.optionUpdates(toolName, offered, option);
+      return updates.length > 0 ? [{ ...option, label: grantLabel(updates, option.scope, input) }] : [];
+    });
+    return { scopeOptions };
   }
 
-  /** A scope's narrow option: only the rules the CLI itself suggested. */
-  private narrowOption(
-    scope: 'session' | 'project',
-    narrow: PermissionUpdate[],
-    input?: Record<string, unknown>,
-  ): PermissionScopeOption {
-    const what = this.rulesText(narrow.flatMap((s) => (s.type === 'addRules' ? s.rules : [])), input);
-    return {
-      scope,
-      variant: 'narrow',
-      label: scope === 'project' ? `Allow ${what} in project` : `Allow ${what} this session`,
-      description: `Allow only ${what} ${scope === 'project' ? 'for this project' : 'for this session'}`,
-    };
+  /**
+   * A network ask's options, host first: the host asked for, and every host
+   * (`all-network`), confirmed on the card before it is granted — for this
+   * discussion and for the project.
+   */
+  private networkPermissionInfo(host: string, offered: OfferedGrants): PermissionSuggestionInfo {
+    const scopeOptions = (['session', 'project'] as const).flatMap((scope): PermissionScopeOption[] =>
+      ([undefined, 'all-network'] as const).map((variant) => {
+        const option = { scope, ...(variant ? { variant } : {}) };
+        return { ...option, label: grantLabel(this.optionUpdates(SANDBOX_NETWORK_TOOL, offered, option), scope, { host }) };
+      }));
+    return { scopeOptions };
+  }
+
+  /**
+   * The options of an ask by one of Claude's file-writing tools: switching
+   * the discussion to "edit without asking" (the renderer does that, then
+   * allows this one write), and — when Claude Code suggests one, as it does
+   * for a file outside the folders — adding the file's folder to the folders
+   * Claude may change, for this discussion or the project. Never the tool
+   * whole: a rule for Write lets it write anywhere unasked.
+   */
+  private fileToolPermissionInfo(suggestions: PermissionUpdate[] | undefined): PermissionSuggestionInfo {
+    const folders = [...new Set((suggestions ?? []).flatMap((s) => (s.type === 'addDirectories' ? s.directories : [])))];
+    const scopeOptions: PermissionScopeOption[] = [
+      { scope: 'session', variant: 'edit-mode', label: 'Edit without asking in the folders Claude may change, from now on in this discussion' },
+      ...(folders.length > 0
+        ? (['session', 'project'] as const).map((scope): PermissionScopeOption => ({
+          scope,
+          variant: 'folder',
+          folders,
+          // A project's goes in the project's list (the renderer puts it
+          // there), which every discussion of the project gets.
+          label: grantLabel([{ type: 'addDirectories', directories: folders, destination: scope === 'project' ? 'localSettings' : 'session' }], scope),
+        }))
+        : []),
+    ];
+    return { scopeOptions };
   }
 
   /**
@@ -1153,7 +929,17 @@ export class PermissionManager {
         updatedInput: response.updatedInput || pending.input,
       };
 
-      const granted = response.alwaysAllow ? this.grantedUpdates(pending, response) : [];
+      // Only an option the card offered grants anything: what it said it
+      // grants (optionUpdates). Any other answer allows this once.
+      const chosen = response.alwaysAllow
+        ? pending.options?.find((o) => o.scope === (response.chosenScope ?? 'session') && o.variant === response.chosenVariant)
+        : undefined;
+      if (response.alwaysAllow && !chosen) {
+        logger.warn('An "allow" for an option the card did not offer: allowed once', {
+          actionId: response.actionId, chosenScope: response.chosenScope, chosenVariant: response.chosenVariant,
+        });
+      }
+      const granted = chosen ? this.optionUpdates(pending.toolName, pending.offered ?? { suggestions: [] }, chosen) : [];
       // The session's allow rules are Philibert's to keep and the CLI's to
       // match: they go to the CLI's flag settings (SessionGrantHooks.sync),
       // where they can be taken back while the session runs. Given back with
@@ -1168,22 +954,9 @@ export class PermissionManager {
       if (forwarded.length > 0) result.updatedPermissions = forwarded;
 
       const wholeTools = this.wholeToolGrants(granted);
-      if (response.alwaysAllow && this.sessionPermissionCache && this.conversationId) {
+      if (granted.length > 0 && this.sessionPermissionCache && this.conversationId) {
         const sandboxed = this.sessionGrants?.sandboxed() ?? false;
         this.sessionPermissionCache.addPermissions(this.conversationId, granted, { sandboxed });
-
-        // "This session" with no rule for the tool from the CLI — WebSearch,
-        // WebFetch, a request whose session suggestions are only a mode or
-        // directories: the tool itself is what the option says it allows.
-        const sessionRuleForTool = granted.some((u) => isSessionAllowRule(u)
-          && u.rules.some((r) => r.toolName === pending.toolName));
-        // Not for a network ask: a rule for SandboxNetworkAccess opens no host
-        // (P15); its options grant a WebFetch domain rule (networkSuggestions).
-        if (response.chosenScope === 'session' && response.chosenVariant !== 'narrow' && !sessionRuleForTool
-          && pending.toolName !== SANDBOX_NETWORK_TOOL) {
-          this.sessionPermissionCache.addRule(this.conversationId, pending.toolName, undefined, { sandboxed });
-          wholeTools.add(pending.toolName);
-        }
 
         if (this.sessionGrants) {
           try {
@@ -1223,27 +996,53 @@ export class PermissionManager {
   }
 
   /**
-   * What an "always allow" answer grants: the suggestions of the scope chosen
-   * and the narrower ones. A scope's narrow option grants the CLI's own rules
-   * instead of the whole tool — the project's along with what any project
-   * choice includes from the session, the session's alone.
+   * What an option grants, as the answer carries it and the card's label
+   * says it (grant-label): one source for both.
+   *
+   * - `folder`: the option's folders, for the session (a project's is added
+   *   to the project's list by the renderer, which then answers with this);
+   * - `edit-mode`: nothing — the renderer switches the discussion's setting
+   *   and allows the call once;
+   * - `all-network`: every host, at the scope;
+   * - `narrow`: the CLI's own rules — the project's along with the session's
+   *   suggestions, the session's alone;
+   * - the scope's whole option: the suggestions at that scope or narrower,
+   *   and for the session the asking tool whole when the CLI suggested no
+   *   rule for it ("Allow WebSearch" grants WebSearch).
+   *
+   * Never a mode: "edit without asking" is the discussion's own setting
+   * (DiscussionSettings.editWithoutAsking), switched in the open.
    */
-  private grantedUpdates(pending: PendingPermission, response: ActionResponse): PermissionUpdate[] {
-    if (response.chosenVariant === 'all-network' && pending.toolName === SANDBOX_NETWORK_TOOL && response.chosenScope) {
-      return this.filterSuggestionsByScope(networkSuggestions(ALL_NETWORK_RULE_CONTENT), response.chosenScope);
-    }
-    if (response.chosenVariant === 'narrow') {
-      if (response.chosenScope === 'project' && pending.narrowProject) {
-        return [...this.filterSuggestionsByScope(pending.suggestions ?? [], 'session'), ...pending.narrowProject];
+  private optionUpdates(
+    toolName: string,
+    offered: OfferedGrants,
+    option: { scope: PermissionScope; variant?: PermissionOptionVariant; folders?: string[] },
+  ): PermissionUpdate[] {
+    const grants = (updates: PermissionUpdate[]) => updates.filter((u) => u.type !== 'setMode');
+    switch (option.variant) {
+      case 'folder':
+        return option.folders && option.folders.length > 0
+          ? [{ type: 'addDirectories', directories: option.folders, destination: 'session' }]
+          : [];
+      case 'edit-mode':
+        return [];
+      case 'all-network':
+        return toolName === SANDBOX_NETWORK_TOOL
+          ? this.filterSuggestionsByScope(networkSuggestions(ALL_NETWORK_RULE_CONTENT), option.scope)
+          : [];
+      case 'narrow':
+        if (option.scope === 'project' && offered.narrowProject) {
+          return grants([...this.filterSuggestionsByScope(offered.suggestions, 'session'), ...offered.narrowProject]);
+        }
+        return option.scope === 'session' && offered.narrowSession ? grants(offered.narrowSession) : [];
+      default: {
+        const updates = grants(this.filterSuggestionsByScope(offered.suggestions, option.scope));
+        const ruleForTool = updates.some((u) => isSessionAllowRule(u) && u.rules.some((r) => r.toolName === toolName));
+        return option.scope === 'session' && !ruleForTool && toolName !== SANDBOX_NETWORK_TOOL
+          ? [...updates, { type: 'addRules', rules: [{ toolName }], behavior: 'allow', destination: 'session' }]
+          : updates;
       }
-      if (response.chosenScope === 'session' && pending.narrowSession) {
-        return pending.narrowSession;
-      }
     }
-    if (!pending.suggestions || pending.suggestions.length === 0) return [];
-    return response.chosenScope
-      ? this.filterSuggestionsByScope(pending.suggestions, response.chosenScope)
-      : pending.suggestions;
   }
 
   /**

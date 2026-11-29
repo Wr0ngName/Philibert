@@ -139,16 +139,16 @@ export function sandboxListLines(text: string): string[] {
   return text.split('\n').map((line) => line.trim()).filter((line) => line.length > 0);
 }
 
-/** What a sandboxed shell command may do, as the approval card says it. */
+/** What a sandboxed shell command may do, as the approval card and the permissions menu say it. */
 export const SANDBOXED_SHELL_SUMMARY =
-  "Sandboxed: it can change files only inside this discussion's folder (and the folders allowed in Settings), and reach only the sites allowed.";
+  'Sandboxed: commands can change files only in the folders Claude may change, and reach only the sites allowed.';
 
 /** What to be careful about where the sandbox is not available, said after that fact. */
 export const SANDBOX_NOT_AVAILABLE_CAUTION = 'Commands Claude runs can change any of your files: check each one before you allow it.';
 
-/** What an unsandboxed shell command may do, as the approval card says it. */
+/** What an unsandboxed shell command may do, as the approval card and the permissions menu say it. */
 export const UNSANDBOXED_SHELL_SUMMARY =
-  'Not sandboxed: it runs as you, and can read, change or delete anything your account can, anywhere on this computer.';
+  'Not sandboxed: a command can change or delete any of your files, anywhere on this computer.';
 
 /** "Bash", "Bash or PowerShell": the shell tools named, each once. */
 function shellNames(grants: readonly WholeShellGrant[]): string {

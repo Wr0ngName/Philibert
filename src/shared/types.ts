@@ -535,33 +535,32 @@ export type PermissionScope = 'session' | 'project' | 'global';
  * only what the CLI itself suggested, e.g. this exact command — or, on a
  * sandboxed command's network ask, `all-network`: every host, where the
  * scope's default option is the host asked for (ALL_NETWORK_RULE_CONTENT).
+ * On a file tool's ask: `folder` — the file's folder added to the folders
+ * Claude may change (PermissionScopeOption.folders) — and `edit-mode`:
+ * switching the discussion to edit without asking, which the renderer does
+ * in the open (DiscussionSettings.editWithoutAsking) before allowing the
+ * write once.
  */
-export const PERMISSION_OPTION_VARIANTS = ['narrow', 'all-network'] as const;
+export const PERMISSION_OPTION_VARIANTS = ['narrow', 'all-network', 'folder', 'edit-mode'] as const;
 export type PermissionOptionVariant = typeof PERMISSION_OPTION_VARIANTS[number];
 
 export interface PermissionScopeOption {
-  /** The scope this option applies to */
+  /** How far the option reaches */
   scope: PermissionScope;
-  /** Set on a scope's second option: see PermissionOptionVariant. */
+  /** Which kind of option: see PermissionOptionVariant. */
   variant?: PermissionOptionVariant;
-  /** Button label (e.g. "Allow Bash this session") */
+  /**
+   * What it allows, in a sentence written from exactly what it grants
+   * (claude/grant-label): "Allow any Bash command in this discussion".
+   */
   label: string;
-  /** Tooltip description of what will be allowed */
-  description: string;
+  /** A `folder` option's folders. */
+  folders?: string[];
 }
 
-/**
- * Human-readable info about what the "always allow" action will do.
- * Generated from SDK PermissionUpdate suggestions.
- */
+/** The options an ask offers besides allowing it once (claude/PermissionManager). */
 export interface PermissionSuggestionInfo {
-  /** Human-readable label for the broadest-scope button (legacy, used as fallback) */
-  alwaysAllowLabel: string;
-  /** Detailed description of what will be allowed (shown as tooltip) */
-  description: string;
-  /** The broadest scope across all suggestions (legacy, used as fallback) */
-  scope: PermissionScope;
-  /** Per-scope options for the UI. Each entry becomes a separate button. */
+  /** Narrower first; each one line of the card's "More options". */
   scopeOptions: PermissionScopeOption[];
 }
 

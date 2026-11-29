@@ -1,8 +1,15 @@
 <script setup lang="ts">
 /**
- * Action approval component - shows pending actions for user approval.
- * Presents per-scope permission buttons (session/project/global) when
- * the SDK provides scope-specific suggestions.
+ * An approval card: what Claude wants to do, and three answers — Allow (this
+ * once), Deny, and "More options": each a sentence saying exactly what it
+ * allows and how far (PermissionScopeOption.label, written in the main
+ * process from what the option grants). A broad option asks to be confirmed
+ * where it reaches discussions not sandboxed, saying what is at risk.
+ *
+ * On a file tool's ask, "edit without asking" switches the discussion's own
+ * setting — the switch in its permissions menu — before allowing the write
+ * once; adding a folder for the project puts it in the project's list of
+ * folders Claude may change, where it can be seen and taken out.
  */
 
 import { computed, onMounted, onUnmounted, ref } from 'vue';
@@ -29,25 +36,24 @@ const emit = defineEmits<{
   (e: 'reject', actionId: string): void;
 }>();
 
+const conversations = useConversationsStore();
+const settings = useSettingsStore();
+
 // For focus management
 const cardRef = ref<HTMLElement | null>(null);
 
-/** Per-scope options from SDK permission suggestions */
-const scopeOptions = computed((): PermissionScopeOption[] => {
-  return props.action.permissionInfo?.scopeOptions ?? [];
-});
-
-/** Whether we have per-scope buttons to show */
-const hasScopeOptions = computed(() => scopeOptions.value.length > 0);
-
 /**
- * The broadest scope option: the last in scope order, leaving out a scope's
- * narrow option ("this exact command"), which grants the least.
+ * The options besides allowing once. "Edit without asking" is left out
+ * where the discussion edits without asking already.
  */
-const broadestScopeOption = computed(() => {
-  const broad = scopeOptions.value.filter((o) => !o.variant);
-  return broad.length > 0 ? broad[broad.length - 1] : null;
+const moreOptions = computed((): PermissionScopeOption[] => {
+  if (props.action.onceOnly) return [];
+  const editing = conversations.currentSettings.editWithoutAsking;
+  return (props.action.permissionInfo?.scopeOptions ?? []).filter((o) => !(o.variant === 'edit-mode' && editing));
 });
+
+/** Whether "More options" is open. */
+const showMore = ref(false);
 
 /**
  * What a broad grant lets through, for its second click: every host
@@ -74,7 +80,7 @@ function broadGrant(option: PermissionScopeOption): string | null {
  */
 function allNetworkGrant(option: PermissionScopeOption): string {
   const where = option.scope === 'session'
-    ? 'in this discussion, for this session'
+    ? 'in this discussion'
     : 'in every discussion of this project — saved, not only for this discussion';
   return `This lets commands and web fetches reach any site on the internet without asking, ${where}. Files stay as sandboxed as before.`;
 }
@@ -86,8 +92,6 @@ function allNetworkGrant(option: PermissionScopeOption): string {
  * (sandboxedWholeShellWarning). Null where none does.
  */
 async function savedFromSandbox(option: PermissionScopeOption): Promise<string | null> {
-  const conversations = useConversationsStore();
-  const settings = useSettingsStore();
   const grant = { toolName: props.action.toolName, scope: option.scope };
   try {
     const unsandboxed = await conversations.unsandboxedDiscussionCount(option.scope === 'project' ? settings.workingDirectory : null);
@@ -111,8 +115,31 @@ function isSavedFromSandbox(option: PermissionScopeOption): boolean {
  */
 const confirming = ref<{ option: PermissionScopeOption; warning: string } | null>(null);
 
-/** Allow at an option's scope; one that grants broadly — a whole shell, every host — asks to be confirmed first (broadGrant, savedFromSandbox). */
+/** Allow this once. */
+function allowOnce(): void {
+  emit('approve', props.action.id, false);
+}
+
+/**
+ * Allow by one of the options. One that grants broadly — a whole shell,
+ * every host — asks to be confirmed first (broadGrant, savedFromSandbox).
+ * "Edit without asking" switches the discussion's setting, then allows this
+ * once; a folder for the project goes in the project's list first.
+ */
 async function choose(option: PermissionScopeOption): Promise<void> {
+  if (option.variant === 'edit-mode') {
+    await conversations.setCurrentSettings({ editWithoutAsking: true });
+    allowOnce();
+    return;
+  }
+  if (option.variant === 'folder' && option.scope === 'project') {
+    const folder = settings.workingDirectory;
+    const own = settings.config.projectSandboxes[folder] ?? { allowedDomains: [], allowWrite: [] };
+    await settings.setProjectSandbox(folder, { ...own, allowWrite: [...new Set([...own.allowWrite, ...(option.folders ?? [])])] });
+    // And for this discussion now: the project's list reaches its session from its next start.
+    emit('approve', props.action.id, true, 'session', 'folder');
+    return;
+  }
   if (confirming.value?.option !== option) {
     let warning = broadGrant(option);
     if (warning === null && isSavedFromSandbox(option)) warning = await savedFromSandbox(option);
@@ -125,85 +152,13 @@ async function choose(option: PermissionScopeOption): Promise<void> {
   emit('approve', props.action.id, true, option.scope, option.variant);
 }
 
-/** Fallback label when no scope options */
-const fallbackAlwaysAllowLabel = computed(() => {
-  return props.action.permissionInfo?.alwaysAllowLabel ?? 'Always Allow';
-});
-
-/** Fallback tooltip when no scope options */
-const fallbackAlwaysAllowTooltip = computed(() => {
-  return props.action.permissionInfo?.description
-    ?? 'Approve this action and allow similar actions automatically in the future';
-});
-
-/** Color class for a scope dot indicator */
-function scopeDotClass(scope: PermissionScope): string {
-  switch (scope) {
-    case 'session': return 'bg-blue-400';
-    case 'project': return 'bg-yellow-400';
-    case 'global': return 'bg-green-400';
-  }
-}
-
-/** Human-readable scope name for tooltips */
-function scopeTitle(scope: PermissionScope): string {
-  switch (scope) {
-    case 'session': return 'Session only';
-    case 'project': return 'Project scope';
-    case 'global': return 'Global scope';
-  }
-}
-
-/**
- * Handle keyboard shortcuts for quick action approval/rejection.
- * Enter/a = allow once, s = session scope, p = project scope,
- * Shift+Enter/A = broadest scope, Escape/r = deny
- */
+/** Enter allows once, Escape denies — while the card has the focus. */
 function handleKeydown(event: KeyboardEvent) {
-  // Only handle if this action card is focused or contains focus
-  if (!cardRef.value?.contains(document.activeElement) && document.activeElement !== cardRef.value) {
-    return;
-  }
-
-  if ((event.key === 'Enter' && event.shiftKey) || event.key === 'A') {
-    // Neither "always" shortcut on an ask that may only be allowed once.
-    if (props.action.onceOnly) return;
-  }
-
-  if (event.key === 'Enter' && event.shiftKey) {
-    // Shift+Enter = broadest scope always allow
+  if (!cardRef.value?.contains(document.activeElement) && document.activeElement !== cardRef.value) return;
+  if (event.key === 'Enter' && !event.shiftKey) {
     event.preventDefault();
-    if (broadestScopeOption.value) {
-      void choose(broadestScopeOption.value);
-    } else {
-      emit('approve', props.action.id, true);
-    }
-  } else if (event.key === 'Enter' || event.key === 'a') {
-    event.preventDefault();
-    emit('approve', props.action.id, false);
-  } else if (event.key === 's' && hasScopeOptions.value) {
-    // 's' = allow for session
-    const sessionOption = scopeOptions.value.find((o) => o.scope === 'session' && !o.variant);
-    if (sessionOption) {
-      event.preventDefault();
-      void choose(sessionOption);
-    }
-  } else if (event.key === 'p' && hasScopeOptions.value) {
-    // 'p' = allow for project
-    const projectOption = scopeOptions.value.find((o) => o.scope === 'project' && !o.variant);
-    if (projectOption) {
-      event.preventDefault();
-      void choose(projectOption);
-    }
-  } else if (event.key === 'A' && !event.shiftKey) {
-    // Capital A = broadest scope always allow
-    event.preventDefault();
-    if (broadestScopeOption.value) {
-      void choose(broadestScopeOption.value);
-    } else {
-      emit('approve', props.action.id, true);
-    }
-  } else if (event.key === 'Escape' || event.key.toLowerCase() === 'r') {
+    allowOnce();
+  } else if (event.key === 'Escape') {
     event.preventDefault();
     emit('reject', props.action.id);
   }
@@ -330,26 +285,6 @@ const showInputDescription = computed((): boolean => {
   return !props.action.description.includes(details.inputDescription.slice(0, 40));
 });
 
-/** Per-scope descriptions for showing detailed permission info */
-const scopeDescriptions = computed((): string[] => {
-  return scopeOptions.value
-    .map((o) => o.description)
-    .filter((d) => d.length > 0);
-});
-
-/** Keyboard shortcut hint text */
-const shortcutHint = computed(() => {
-  const parts = ['Enter/a=allow once'];
-  if (hasScopeOptions.value) {
-    if (scopeOptions.value.some((o) => o.scope === 'session')) parts.push('s=session');
-    if (scopeOptions.value.some((o) => o.scope === 'project')) parts.push('p=project');
-    parts.push('Shift+Enter/A=broadest');
-  } else if (!props.action.onceOnly) {
-    parts.push('Shift+Enter/A=always allow');
-  }
-  parts.push('Esc/r=deny');
-  return `Keys: ${parts.join(', ')}`;
-});
 </script>
 
 <template>
@@ -382,9 +317,9 @@ const shortcutHint = computed(() => {
         </h4>
         <p
           :id="`action-desc-${action.id}`"
-          class="text-xs text-surface-500 dark:text-surface-400 mt-0.5"
+          class="sr-only"
         >
-          {{ shortcutHint }}
+          Enter allows it once, Escape denies it.
         </p>
       </div>
     </div>
@@ -415,8 +350,6 @@ const shortcutHint = computed(() => {
       data-testid="network-host-banner"
     >
       A sandboxed command wants to connect to <span class="font-mono">{{ action.networkHost }}</span>.
-      Allowing it for the session or project lets this discussion's commands, and web fetches, reach that host;
-      allowing all network access lets them reach any host.
     </div>
 
     <!-- Permission context (why this was triggered) -->
@@ -545,100 +478,85 @@ const shortcutHint = computed(() => {
       </template>
     </div>
 
-    <!-- Permission scope details (what each button will grant) -->
-    <div
-      v-if="scopeDescriptions.length > 0"
-      class="text-xs text-surface-500 dark:text-surface-400 mb-3 px-1 space-y-0.5"
-    >
-      <div
-        v-for="(desc, index) in scopeDescriptions"
-        :key="index"
-        class="flex items-start gap-1.5"
-      >
-        <Icon
-          name="info"
-          size="xs"
-          class="shrink-0 mt-0.5"
-        />
-        <span>{{ desc }}</span>
-      </div>
-    </div>
-
-    <!-- A broad shell grant, waiting for a second click -->
-    <div
-      v-if="confirming"
-      class="rounded-lg p-2.5 mb-2 text-xs border bg-red-50 dark:bg-red-900/20 border-red-200 dark:border-red-800 text-red-800 dark:text-red-300"
-      role="alert"
-      data-testid="broad-grant-confirm"
-    >
-      <div>{{ confirming.warning }}</div>
-      <div class="flex gap-2 justify-end mt-2">
-        <Button
-          variant="secondary"
-          size="sm"
-          @click="confirming = null"
-        >
-          Cancel
-        </Button>
-        <Button
-          variant="danger"
-          size="sm"
-          data-testid="broad-grant-confirm-yes"
-          @click="choose(confirming.option)"
-        >
-          {{ confirming.option.label }}
-        </Button>
-      </div>
-    </div>
-
-    <!-- Actions -->
+    <!-- The answers: this once, not, or one of the options below -->
     <div class="flex gap-2 justify-end items-center flex-wrap">
       <Button
-        variant="danger"
+        variant="secondary"
         size="sm"
+        data-testid="action-deny"
         @click="emit('reject', action.id)"
       >
         Deny
       </Button>
       <Button
+        v-if="moreOptions.length > 0"
+        variant="ghost"
+        size="sm"
+        :aria-expanded="showMore"
+        data-testid="action-more"
+        @click="showMore = !showMore"
+      >
+        More options
+        <Icon
+          :name="showMore ? 'chevron-up' : 'chevron-down'"
+          size="xs"
+          class="ml-1"
+        />
+      </Button>
+      <Button
         variant="success"
         size="sm"
-        @click="emit('approve', action.id, false)"
+        data-testid="action-allow"
+        @click="allowOnce"
       >
-        Allow Once
+        Allow
       </Button>
-
-      <!-- Per-scope buttons (when SDK provides scope-specific suggestions) -->
-      <template v-if="hasScopeOptions">
-        <Button
-          v-for="option in scopeOptions"
-          :key="`${option.scope}:${option.variant ?? ''}`"
-          variant="secondary"
-          size="sm"
-          :title="option.description"
-          :aria-label="`${option.label} - ${option.description}`"
+    </div>
+    <!-- Each option: one sentence saying what it allows, and how far -->
+    <div
+      v-if="showMore && moreOptions.length > 0"
+      class="mt-2 space-y-1"
+      data-testid="action-options"
+    >
+      <template
+        v-for="option in moreOptions"
+        :key="`${option.scope}:${option.variant ?? ''}`"
+      >
+        <button
+          type="button"
+          class="w-full text-left text-sm px-3 py-2 rounded-lg border border-surface-200 dark:border-surface-700 hover:bg-surface-100 dark:hover:bg-surface-700 text-surface-800 dark:text-surface-200"
+          data-testid="action-option"
           @click="choose(option)"
         >
-          <span
-            :class="['inline-block w-2 h-2 rounded-full mr-1.5', scopeDotClass(option.scope)]"
-            :title="scopeTitle(option.scope)"
-          />
           {{ option.label }}
-        </Button>
+        </button>
+        <!-- A broad option, waiting for a second click -->
+        <div
+          v-if="confirming?.option === option"
+          class="rounded-lg p-2.5 text-xs border bg-red-50 dark:bg-red-900/20 border-red-200 dark:border-red-800 text-red-800 dark:text-red-300"
+          role="alert"
+          data-testid="broad-grant-confirm"
+        >
+          <div>{{ confirming.warning }}</div>
+          <div class="flex gap-2 justify-end mt-2">
+            <Button
+              variant="secondary"
+              size="sm"
+              @click="confirming = null"
+            >
+              Cancel
+            </Button>
+            <Button
+              variant="danger"
+              size="sm"
+              data-testid="broad-grant-confirm-yes"
+              @click="choose(confirming.option)"
+            >
+              Allow it
+            </Button>
+          </div>
+        </div>
       </template>
-
-      <!-- Fallback single button (when no scope options). None at all when
-           the CLI asked for this to be allowed once at most. -->
-      <Button
-        v-else-if="!action.onceOnly"
-        variant="secondary"
-        size="sm"
-        :title="fallbackAlwaysAllowTooltip"
-        :aria-label="`${fallbackAlwaysAllowLabel} - ${fallbackAlwaysAllowTooltip}`"
-        @click="emit('approve', action.id, true)"
-      >
-        {{ fallbackAlwaysAllowLabel }}
-      </Button>
     </div>
   </div>
 </template>

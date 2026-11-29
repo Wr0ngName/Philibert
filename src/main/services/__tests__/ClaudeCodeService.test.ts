@@ -4096,8 +4096,10 @@ describe('ClaudeCodeService', () => {
         expect(action.permissionInfo.scopeOptions.map((o: { scope: string; variant?: string }) => [o.scope, o.variant ?? null]))
           .toEqual([['session', null], ['session', 'all-network'], ['project', null], ['project', 'all-network']]);
         expect(action.permissionInfo.scopeOptions.map((o: { label: string }) => o.label)).toEqual([
-          'Allow example.com this session', 'Allow all network access this session',
-          'Allow example.com in project', 'Allow all network access in project',
+          'Allow commands and web fetches to reach example.com in this discussion',
+          'Allow commands and web fetches to reach any site in this discussion',
+          'Allow commands and web fetches to reach example.com in every discussion of this project',
+          'Allow commands and web fetches to reach any site in every discussion of this project',
         ]);
 
         await service.approveAction(TEST_CONV_ID, action.id, undefined, true, 'session');

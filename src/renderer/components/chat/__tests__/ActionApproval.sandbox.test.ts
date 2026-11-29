@@ -1,8 +1,8 @@
 /**
  * A shell command's card says how the command will run — in the
- * discussion's sandbox, or as the user anywhere on the computer — and a
- * grant that lets every command of the shell through beyond the sandbox
- * takes a second, deliberate click.
+ * discussion's sandbox, or as the user anywhere on the computer — and an
+ * option that lets every command of the shell through beyond the sandbox
+ * takes a second, deliberate click, saying what is at risk.
  */
 
 import { flushPromises, mount } from '@vue/test-utils';
@@ -33,10 +33,14 @@ beforeEach(() => {
   useConversationsStore().currentConversationId = 'conv-1';
 });
 
+const SESSION_BASH = 'Allow any Bash command in this discussion';
+const SESSION_COMMAND = 'Allow this exact command in this discussion';
+const PROJECT_BASH = 'Allow any Bash command in every discussion of this project';
+
 const OPTIONS: PermissionScopeOption[] = [
-  { scope: 'session', label: 'Allow Bash this session', description: 'Allow all Bash for this session' },
-  { scope: 'session', variant: 'narrow', label: 'Allow this exact command this session', description: 'Allow only this exact command for this session' },
-  { scope: 'project', label: 'Allow Bash in project', description: 'Allow all Bash in this project' },
+  { scope: 'session', variant: 'narrow', label: SESSION_COMMAND },
+  { scope: 'session', label: SESSION_BASH },
+  { scope: 'project', label: PROJECT_BASH },
 ];
 
 function bashAction(shell: ShellRunContext | undefined, overrides: Partial<PendingAction> = {}): PendingAction {
@@ -49,7 +53,7 @@ function bashAction(shell: ShellRunContext | undefined, overrides: Partial<Pendi
     status: 'pending',
     timestamp: 0,
     details: { command: 'make', workingDirectory: '' },
-    permissionInfo: { alwaysAllowLabel: 'Allow Bash in project', description: '', scope: 'project', scopeOptions: OPTIONS },
+    permissionInfo: { scopeOptions: OPTIONS },
     ...(shell ? { shell } : {}),
     ...overrides,
   } as PendingAction;
@@ -72,6 +76,12 @@ function button(card: ReturnType<typeof mount>, label: string) {
   const found = card.findAll('button').find((b) => b.text().trim() === label);
   if (!found) throw new Error(`No button "${label}" in: ${card.findAll('button').map((b) => b.text().trim()).join(' | ')}`);
   return found;
+}
+
+/** One of the card's options, "More options" opened for it. */
+async function option(card: ReturnType<typeof mount>, label: string) {
+  if (!card.find('[data-testid="action-options"]').exists()) await card.get('[data-testid="action-more"]').trigger('click');
+  return button(card, label);
 }
 
 describe('a shell command card', () => {
@@ -102,7 +112,7 @@ describe('a shell command card', () => {
   it('grants the whole shell for a sandboxed session at one click: the sandbox still holds it', async () => {
     const card = mountCard(bashAction({ sandboxed: true }));
 
-    await button(card, 'Allow Bash this session').trigger('click');
+    await (await option(card, SESSION_BASH)).trigger('click');
 
     expect(card.emitted('approve')).toEqual([['act-1', true, 'session', undefined]]);
   });
@@ -110,7 +120,7 @@ describe('a shell command card', () => {
   it('asks again before granting the whole shell to an unsandboxed session, and grants it on the second click', async () => {
     const card = mountCard(bashAction({ sandboxed: false }));
 
-    await button(card, 'Allow Bash this session').trigger('click');
+    await (await option(card, SESSION_BASH)).trigger('click');
     expect(card.emitted('approve')).toBeUndefined();
     expect(card.get('[data-testid="broad-grant-confirm"]').text()).toContain('anywhere on this computer');
 
@@ -126,7 +136,7 @@ describe('a shell command card', () => {
     ]);
     const card = mountCard(bashAction({ sandboxed: true }));
 
-    await button(card, 'Allow Bash in project').trigger('click');
+    await (await option(card, PROJECT_BASH)).trigger('click');
     await flushPromises();
 
     expect(card.find('[data-testid="broad-grant-confirm"]').exists()).toBe(false);
@@ -134,7 +144,7 @@ describe('a shell command card', () => {
   });
 
   describe('saved from inside the sandbox, reaching discussions that run unsandboxed', () => {
-    const GLOBAL: PermissionScopeOption = { scope: 'global', label: 'Allow Bash everywhere', description: '' };
+    const GLOBAL: PermissionScopeOption = { scope: 'global', label: 'Allow any Bash command in every project' };
     const confirmText = (card: ReturnType<typeof mount>) => card.get('[data-testid="broad-grant-confirm"]').text();
 
     it("asks first for the project, counting its other discussions that are not sandboxed — one saved without a choice taking the app's", async () => {
@@ -147,7 +157,7 @@ describe('a shell command card', () => {
       useSettingsStore().config.sandbox = { ...useSettingsStore().config.sandbox, enabledByDefault: true };
       const card = mountCard(bashAction({ sandboxed: true }));
 
-      await button(card, 'Allow Bash in project').trigger('click');
+      await (await option(card, PROJECT_BASH)).trigger('click');
       await flushPromises();
 
       expect(card.emitted('approve')).toBeUndefined();
@@ -168,10 +178,10 @@ describe('a shell command card', () => {
       ]);
       useSettingsStore().config.sandbox = { ...useSettingsStore().config.sandbox, enabledByDefault: false };
       const card = mountCard(bashAction({ sandboxed: true }, {
-        permissionInfo: { alwaysAllowLabel: '', description: '', scope: 'global', scopeOptions: [GLOBAL] },
+        permissionInfo: { scopeOptions: [GLOBAL] },
       }));
 
-      await button(card, 'Allow Bash everywhere').trigger('click');
+      await (await option(card, GLOBAL.label)).trigger('click');
       await flushPromises();
 
       expect(confirmText(card)).toContain(
@@ -187,7 +197,7 @@ describe('a shell command card', () => {
       conversations.currentConversationId = 'conv-1';
       const card = mountCard(bashAction({ sandboxed: true }));
 
-      await button(card, 'Allow Bash in project').trigger('click');
+      await (await option(card, PROJECT_BASH)).trigger('click');
       await flushPromises();
 
       expect(confirmText(card)).toContain('1 of them is not sandboxed');
@@ -198,8 +208,8 @@ describe('a shell command card', () => {
       sandboxChoices.mockReturnValue(new Promise((resolve) => { answer = resolve; }));
       const card = mountCard(bashAction({ sandboxed: true }));
 
-      await button(card, 'Allow Bash in project').trigger('click');
-      await button(card, 'Allow Bash in project').trigger('click');
+      await (await option(card, PROJECT_BASH)).trigger('click');
+      await (await option(card, PROJECT_BASH)).trigger('click');
       answer([{ id: 'conv-2', workingDirectory: PROJECT, sandboxed: false }]);
       await flushPromises();
 
@@ -211,7 +221,7 @@ describe('a shell command card', () => {
       sandboxChoices.mockRejectedValue(new Error('unreadable index'));
       const card = mountCard(bashAction({ sandboxed: true }));
 
-      await button(card, 'Allow Bash in project').trigger('click');
+      await (await option(card, PROJECT_BASH)).trigger('click');
       await flushPromises();
 
       expect(card.emitted('approve')).toBeUndefined();
@@ -222,7 +232,7 @@ describe('a shell command card', () => {
   it('asks again before saving the whole shell for the project from an unsandboxed discussion, saying what is at risk', async () => {
     const card = mountCard(bashAction({ sandboxed: false }));
 
-    await button(card, 'Allow Bash in project').trigger('click');
+    await (await option(card, PROJECT_BASH)).trigger('click');
     expect(card.emitted('approve')).toBeUndefined();
     expect(card.get('[data-testid="broad-grant-confirm"]').text()).toContain(
       'Claude will run any Bash command in every discussion of this project without asking. This discussion is not sandboxed: a command can change or delete any of your files, anywhere on this computer.',
@@ -236,30 +246,35 @@ describe('a shell command card', () => {
   it('grants one command at one click, sandboxed or not', async () => {
     const card = mountCard(bashAction({ sandboxed: false }));
 
-    await button(card, 'Allow this exact command this session').trigger('click');
+    await (await option(card, SESSION_COMMAND)).trigger('click');
 
     expect(card.emitted('approve')).toEqual([['act-1', true, 'session', 'narrow']]);
   });
 
-  it('asks again from the keyboard too', async () => {
+  it('allows once from the keyboard, and denies with Escape: no option is taken by a key', async () => {
     const card = mountCard(bashAction({ sandboxed: false }));
     (card.element as HTMLElement).focus();
 
     document.dispatchEvent(new KeyboardEvent('keydown', { key: 's' }));
-    await card.vm.$nextTick();
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'A' }));
     expect(card.emitted('approve')).toBeUndefined();
-    expect(card.find('[data-testid="broad-grant-confirm"]').exists()).toBe(true);
 
-    document.dispatchEvent(new KeyboardEvent('keydown', { key: 's' }));
-    expect(card.emitted('approve')).toEqual([['act-1', true, 'session', undefined]]);
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter' }));
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }));
+    expect(card.emitted('approve')).toEqual([['act-1', false]]);
+    expect(card.emitted('reject')).toEqual([['act-1']]);
   });
 });
 
+const HOST_SESSION = 'Allow commands and web fetches to reach example.com in this discussion';
+const ALL_SESSION = 'Allow commands and web fetches to reach any site in this discussion';
+const ALL_PROJECT = 'Allow commands and web fetches to reach any site in every discussion of this project';
+
 const NETWORK_OPTIONS: PermissionScopeOption[] = [
-  { scope: 'session', label: 'Allow example.com this session', description: '' },
-  { scope: 'session', variant: 'all-network', label: 'Allow all network access this session', description: '' },
-  { scope: 'project', label: 'Allow example.com in project', description: '' },
-  { scope: 'project', variant: 'all-network', label: 'Allow all network access in project', description: '' },
+  { scope: 'session', label: HOST_SESSION },
+  { scope: 'session', variant: 'all-network', label: ALL_SESSION },
+  { scope: 'project', label: 'Allow commands and web fetches to reach example.com in every discussion of this project' },
+  { scope: 'project', variant: 'all-network', label: ALL_PROJECT },
 ];
 
 function networkAction(): PendingAction {
@@ -270,7 +285,7 @@ function networkAction(): PendingAction {
     type: 'generic-tool',
     input: { host: 'example.com' },
     details: { rawInput: { host: 'example.com' }, secondaryFields: [{ label: 'host', value: 'example.com' }], jsonFields: [] },
-    permissionInfo: { alwaysAllowLabel: 'Allow example.com in project', description: '', scope: 'project', scopeOptions: NETWORK_OPTIONS },
+    permissionInfo: { scopeOptions: NETWORK_OPTIONS },
   } as unknown as Partial<PendingAction>);
 }
 
@@ -284,7 +299,7 @@ describe('a network ask from a sandboxed command', () => {
   it('allows the host at one click', async () => {
     const card = mountCard(networkAction());
 
-    await button(card, 'Allow example.com this session').trigger('click');
+    await (await option(card, HOST_SESSION)).trigger('click');
 
     expect(card.emitted('approve')).toEqual([['act-1', true, 'session', undefined]]);
   });
@@ -292,7 +307,7 @@ describe('a network ask from a sandboxed command', () => {
   it('asks again before allowing every host, and allows it on the second click', async () => {
     const card = mountCard(networkAction());
 
-    await button(card, 'Allow all network access this session').trigger('click');
+    await (await option(card, ALL_SESSION)).trigger('click');
     expect(card.emitted('approve')).toBeUndefined();
     expect(card.get('[data-testid="broad-grant-confirm"]').text()).toContain('any site on the internet');
 
@@ -303,19 +318,18 @@ describe('a network ask from a sandboxed command', () => {
   it('says allowing every host for the project is saved for its other discussions', async () => {
     const card = mountCard(networkAction());
 
-    await button(card, 'Allow all network access in project').trigger('click');
+    await (await option(card, ALL_PROJECT)).trigger('click');
 
     expect(card.get('[data-testid="broad-grant-confirm"]').text()).toContain('every discussion of this project');
     expect(card.emitted('approve')).toBeUndefined();
   });
 
-  it('allows the host, not every host, from the keyboard', async () => {
+  it('allows this connection once from the keyboard, nothing broader', async () => {
     const card = mountCard(networkAction());
     (card.element as HTMLElement).focus();
 
-    document.dispatchEvent(new KeyboardEvent('keydown', { key: 's' }));
-    await card.vm.$nextTick();
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter' }));
 
-    expect(card.emitted('approve')).toEqual([['act-1', true, 'session', undefined]]);
+    expect(card.emitted('approve')).toEqual([['act-1', false]]);
   });
 });

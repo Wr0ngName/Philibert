@@ -628,6 +628,9 @@ export class ChannelService {
       input: { command: inputPreview },
       status: 'pending' as const,
       timestamp: Date.now(),
+      // Claude Code's terminal takes allow or deny only (handlePermissionResponse):
+      // the card offers nothing it would not do.
+      onceOnly: true,
     };
 
     switch (toolName) {

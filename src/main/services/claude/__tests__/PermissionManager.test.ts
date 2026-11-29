@@ -13,10 +13,11 @@
 import type { PermissionResult, PermissionUpdate } from '@anthropic-ai/claude-agent-sdk';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 
-import type { PendingAction } from '../../../../shared/types';
-import { PermissionManager, comparablePath } from '../PermissionManager';
+import type { PendingAction, PermissionOptionVariant } from '../../../../shared/types';
+import { PermissionManager } from '../PermissionManager';
 import { SessionPermissionCache } from '../SessionPermissionCache';
 import { observeCanUseToolRequests } from '../can-use-tool-requests';
+import { comparablePath } from '../grant-label';
 
 describe('comparablePath', () => {
   it('reads a CLI rule path and the tool path it covers alike', () => {
@@ -83,8 +84,8 @@ describe('PermissionManager', () => {
         await new Promise(resolve => setImmediate(resolve));
 
         expect(capturedAction?.permissionInfo?.scopeOptions.map(o => [o.scope, o.label])).toEqual([
-          ['session', 'Allow PowerShell this session'],
-          ['project', 'Allow PowerShell in project'],
+          ['session', 'Allow any PowerShell command in this discussion'],
+          ['project', 'Allow any PowerShell command in every discussion of this project'],
         ]);
       });
     }
@@ -113,12 +114,9 @@ describe('PermissionManager', () => {
 
       expect(capturedAction).not.toBeNull();
       expect(capturedAction?.permissionInfo).toEqual({
-        alwaysAllowLabel: 'Allow Bash in this project',
-        description: 'Allow Bash for this session; Allow Bash for this project',
-        scope: 'project',
         scopeOptions: [
-          { scope: 'session', label: 'Allow Bash this session', description: 'Allow Bash for this session' },
-          { scope: 'project', label: 'Allow Bash in project', description: 'Allow Bash for this project' },
+          { scope: 'session', label: 'Allow any Bash command in this discussion' },
+          { scope: 'project', label: 'Allow any Bash command in every discussion of this project' },
         ],
       });
     });
@@ -147,12 +145,9 @@ describe('PermissionManager', () => {
 
       expect(capturedAction).not.toBeNull();
       expect(capturedAction?.permissionInfo).toEqual({
-        alwaysAllowLabel: 'Allow Bash in this project',
-        description: 'Allow Bash for this session; Allow Bash for this project',
-        scope: 'project',
         scopeOptions: [
-          { scope: 'session', label: 'Allow Bash this session', description: 'Allow Bash for this session' },
-          { scope: 'project', label: 'Allow Bash in project', description: 'Allow Bash for this project' },
+          { scope: 'session', label: 'Allow any Bash command in this discussion' },
+          { scope: 'project', label: 'Allow any Bash command in every discussion of this project' },
         ],
       });
     });
@@ -181,12 +176,9 @@ describe('PermissionManager', () => {
 
       expect(capturedAction).not.toBeNull();
       expect(capturedAction?.permissionInfo).toEqual({
-        alwaysAllowLabel: 'Allow Bash in this project',
-        description: 'Allow Bash for this project',
-        scope: 'project',
         scopeOptions: [
-          { scope: 'session', label: 'Allow Bash this session', description: 'Allow Bash for this session' },
-          { scope: 'project', label: 'Allow Bash in project', description: 'Allow Bash for this project' },
+          { scope: 'session', label: 'Allow any Bash command in this discussion' },
+          { scope: 'project', label: 'Allow any Bash command in every discussion of this project' },
         ],
       });
     });
@@ -215,12 +207,9 @@ describe('PermissionManager', () => {
 
       expect(capturedAction).not.toBeNull();
       expect(capturedAction?.permissionInfo).toEqual({
-        alwaysAllowLabel: 'Allow Bash in this project',
-        description: 'Allow Bash for this project',
-        scope: 'project',
         scopeOptions: [
-          { scope: 'session', label: 'Allow Bash this session', description: 'Allow Bash for this session' },
-          { scope: 'project', label: 'Allow Bash in project', description: 'Allow Bash for this project' },
+          { scope: 'session', label: 'Allow any Bash command in this discussion' },
+          { scope: 'project', label: 'Allow any Bash command in every discussion of this project' },
         ],
       });
     });
@@ -249,17 +238,14 @@ describe('PermissionManager', () => {
 
       expect(capturedAction).not.toBeNull();
       expect(capturedAction?.permissionInfo).toEqual({
-        alwaysAllowLabel: 'Always allow Bash',
-        description: 'Allow Bash globally',
-        scope: 'global',
         scopeOptions: [
-          { scope: 'session', label: 'Allow Bash this session', description: 'Allow Bash for this session' },
-          { scope: 'global', label: 'Always allow Bash', description: 'Allow Bash globally' },
+          { scope: 'session', label: 'Allow any Bash command in this discussion' },
+          { scope: 'global', label: 'Allow any Bash command in every project' },
         ],
       });
     });
 
-    it('should handle multiple tools in rules with count label', async () => {
+    it('names each tool a rule allows, in plain words', async () => {
       const canUseTool = permissionManager.createCanUseToolCallback();
       const signal = new AbortController().signal;
 
@@ -285,12 +271,10 @@ describe('PermissionManager', () => {
       await new Promise(resolve => setImmediate(resolve));
 
       expect(capturedAction).not.toBeNull();
-      expect(capturedAction?.permissionInfo?.scopeOptions[0]?.label).toBe('Allow 2 tools this session');
-      expect(capturedAction?.permissionInfo?.alwaysAllowLabel).toBe('Allow 2 tools in this project');
-      expect(capturedAction?.permissionInfo?.scope).toBe('project');
+      expect(capturedAction?.permissionInfo?.scopeOptions[0]?.label).toBe('Allow any Bash command and reading any file in this discussion');
     });
 
-    it('should handle multiple tools across multiple rules', async () => {
+    it('names the tools of several rules, a file tool as reaching the folders Claude may change only', async () => {
       const canUseTool = permissionManager.createCanUseToolCallback();
       const signal = new AbortController().signal;
 
@@ -319,12 +303,11 @@ describe('PermissionManager', () => {
       await new Promise(resolve => setImmediate(resolve));
 
       expect(capturedAction).not.toBeNull();
-      expect(capturedAction?.permissionInfo?.scopeOptions[0]?.label).toBe('Allow 3 tools this session');
-      expect(capturedAction?.permissionInfo?.alwaysAllowLabel).toBe('Allow 3 tools in this project');
-      expect(capturedAction?.permissionInfo?.scope).toBe('project');
+      expect(capturedAction?.permissionInfo?.scopeOptions[0]?.label)
+        .toBe('Allow any Bash command, reading any file and writing files in the folders Claude may change in this discussion');
     });
 
-    it('should include directory info in description for addDirectories', async () => {
+    it('names the folders an option adds, in full', async () => {
       const canUseTool = permissionManager.createCanUseToolCallback();
       const signal = new AbortController().signal;
 
@@ -346,8 +329,10 @@ describe('PermissionManager', () => {
       await new Promise(resolve => setImmediate(resolve));
 
       expect(capturedAction).not.toBeNull();
-      // Named short: the full paths make the lines as wide as the paths.
-      expect(capturedAction?.permissionInfo?.description).toContain('Add directories: …/project, …/data');
+      expect(capturedAction?.permissionInfo?.scopeOptions.map((o) => o.label)).toEqual([
+        'Allow any Bash command, and add /home/user/project and /home/user/data to the folders Claude may change in this discussion',
+        'Add /home/user/project and /home/user/data to the folders Claude may change in every discussion of this project',
+      ]);
     });
 
     it('should use broadest scope when multiple scopes present', async () => {
@@ -386,8 +371,6 @@ describe('PermissionManager', () => {
       await new Promise(resolve => setImmediate(resolve));
 
       expect(capturedAction).not.toBeNull();
-      expect(capturedAction?.permissionInfo?.scope).toBe('global');
-      expect(capturedAction?.permissionInfo?.alwaysAllowLabel).toBe('Always allow 3 tools');
     });
 
     it('should prefer project scope over session scope', async () => {
@@ -419,11 +402,9 @@ describe('PermissionManager', () => {
       await new Promise(resolve => setImmediate(resolve));
 
       expect(capturedAction).not.toBeNull();
-      expect(capturedAction?.permissionInfo?.scope).toBe('project');
-      expect(capturedAction?.permissionInfo?.alwaysAllowLabel).toBe('Allow 2 tools in this project');
     });
 
-    it('should combine multiple suggestion descriptions', async () => {
+    it('says a rule and a folder in one sentence', async () => {
       const canUseTool = permissionManager.createCanUseToolCallback();
       const signal = new AbortController().signal;
 
@@ -451,13 +432,11 @@ describe('PermissionManager', () => {
       await new Promise(resolve => setImmediate(resolve));
 
       expect(capturedAction).not.toBeNull();
-      const description = capturedAction?.permissionInfo?.description || '';
-      expect(description).toContain('Allow Bash');
-      expect(description).toContain('Add directories');
-      expect(description).toContain(';'); // Multiple descriptions joined with semicolon
+      expect(capturedAction?.permissionInfo?.scopeOptions[0]?.label)
+        .toBe('Allow any Bash command, and add /home/user/project to the folders Claude may change in this discussion');
     });
 
-    it('should use requesting tool name when no tools in rules', async () => {
+    it('offers the asking tool whole for the session beside the folder the CLI suggested, and the folder alone for the project', async () => {
       const canUseTool = permissionManager.createCanUseToolCallback();
       const signal = new AbortController().signal;
 
@@ -481,10 +460,9 @@ describe('PermissionManager', () => {
 
       expect(capturedAction).not.toBeNull();
       expect(capturedAction?.permissionInfo?.scopeOptions.map(o => o.label)).toEqual([
-        'Allow Bash (…/project) this session',
-        'Allow Bash (…/project) in project',
+        'Allow any Bash command, and add /home/user/project to the folders Claude may change in this discussion',
+        'Add /home/user/project to the folders Claude may change in every discussion of this project',
       ]);
-      expect(capturedAction?.permissionInfo?.alwaysAllowLabel).toBe('Allow Bash in this project');
     });
 
     it('grants the whole tool in project, as "this session" does, whatever narrower rule the CLI suggested', async () => {
@@ -516,21 +494,18 @@ describe('PermissionManager', () => {
 
       expect(capturedAction).not.toBeNull();
       expect(capturedAction?.permissionInfo).toEqual({
-        alwaysAllowLabel: 'Allow Bash in this project',
-        description: 'Allow Bash for this project',
-        scope: 'project',
+        // The CLI's own narrower rule comes first, for the session as for
+        // the project.
         scopeOptions: [
-          { scope: 'session', label: 'Allow Bash this session', description: 'Allow Bash for this session' },
-          // The CLI's own narrower rule stays available as a second choice,
-          // for the session as for the project.
-          { scope: 'session', variant: 'narrow', label: 'Allow Bash (git:*) this session', description: 'Allow only Bash (git:*) for this session' },
-          { scope: 'project', label: 'Allow Bash in project', description: 'Allow Bash for this project' },
-          { scope: 'project', variant: 'narrow', label: 'Allow Bash (git:*) in project', description: 'Allow only Bash (git:*) for this project' },
+          { scope: 'session', variant: 'narrow', label: 'Allow commands starting with "git" in this discussion' },
+          { scope: 'session', label: 'Allow any Bash command in this discussion' },
+          { scope: 'project', variant: 'narrow', label: 'Allow commands starting with "git" in every discussion of this project' },
+          { scope: 'project', label: 'Allow any Bash command in every discussion of this project' },
         ],
       });
     });
 
-    it('should include directory paths in scope option label for addDirectories', async () => {
+    it('names the folder an option adds in full', async () => {
       const canUseTool = permissionManager.createCanUseToolCallback();
       const signal = new AbortController().signal;
 
@@ -552,13 +527,12 @@ describe('PermissionManager', () => {
       await new Promise(resolve => setImmediate(resolve));
 
       expect(capturedAction).not.toBeNull();
-      // Scope option label should include the directory path
       expect(capturedAction?.permissionInfo?.scopeOptions[0].label).toBe(
-        'Allow Bash (…/project) this session'
+        'Allow any Bash command, and add /home/user/project to the folders Claude may change in this discussion'
       );
     });
 
-    it('should show directory count when many directories in addDirectories', async () => {
+    it('names every folder an option adds, however many', async () => {
       const canUseTool = permissionManager.createCanUseToolCallback();
       const signal = new AbortController().signal;
 
@@ -580,11 +554,9 @@ describe('PermissionManager', () => {
       await new Promise(resolve => setImmediate(resolve));
 
       expect(capturedAction).not.toBeNull();
-      // With 3+ directories, should show count instead of listing all
-      // scopeOptions[0] is the synthetic session option, [1] is the project option from SDK
       const projectOption = capturedAction?.permissionInfo?.scopeOptions.find(o => o.scope === 'project');
       expect(projectOption?.label).toBe(
-        'Allow Bash (3 directories) in project'
+        'Add /home/a, /home/b and /home/c to the folders Claude may change in every discussion of this project'
       );
     });
 
@@ -613,7 +585,6 @@ describe('PermissionManager', () => {
       expect(capturedAction).not.toBeNull();
       // Should still create permissionInfo (SDK provides it, we display it)
       expect(capturedAction?.permissionInfo).toBeDefined();
-      expect(capturedAction?.permissionInfo?.scope).toBe('session');
     });
   });
 
@@ -733,12 +704,9 @@ describe('PermissionManager', () => {
       expect(capturedAction?.type).toBe('bash-command');
       expect(capturedAction?.toolName).toBe('Bash');
       expect(capturedAction?.permissionInfo).toEqual({
-        alwaysAllowLabel: 'Allow Bash in this project',
-        description: 'Allow Bash for this project',
-        scope: 'project',
         scopeOptions: [
-          { scope: 'session', label: 'Allow Bash this session', description: 'Allow Bash for this session' },
-          { scope: 'project', label: 'Allow Bash in project', description: 'Allow Bash for this project' },
+          { scope: 'session', label: 'Allow any Bash command in this discussion' },
+          { scope: 'project', label: 'Allow any Bash command in every discussion of this project' },
         ],
       });
     });
@@ -768,14 +736,10 @@ describe('PermissionManager', () => {
       expect(capturedAction).not.toBeNull();
       expect(capturedAction?.type).toBe('file-create');
       expect(capturedAction?.toolName).toBe('Write');
+      // Never the tool whole, whatever the CLI suggests: a rule for Write
+      // lets it write anywhere unasked.
       expect(capturedAction?.permissionInfo).toEqual({
-        alwaysAllowLabel: 'Always allow Write',
-        description: 'Allow Write globally',
-        scope: 'global',
-        scopeOptions: [
-          { scope: 'session', label: 'Allow Write this session', description: 'Allow Write for this session' },
-          { scope: 'global', label: 'Always allow Write', description: 'Allow Write globally' },
-        ],
+        scopeOptions: [{ scope: 'session', variant: 'edit-mode', label: 'Edit without asking in the folders Claude may change, from now on in this discussion' }],
       });
     });
 
@@ -809,13 +773,7 @@ describe('PermissionManager', () => {
       expect(capturedAction?.type).toBe('file-edit');
       expect(capturedAction?.toolName).toBe('Edit');
       expect(capturedAction?.permissionInfo).toEqual({
-        alwaysAllowLabel: 'Allow Edit in this project',
-        description: 'Allow Edit for this session; Allow Edit for this project',
-        scope: 'project',
-        scopeOptions: [
-          { scope: 'session', label: 'Allow Edit this session', description: 'Allow Edit for this session' },
-          { scope: 'project', label: 'Allow Edit in project', description: 'Allow Edit for this project' },
-        ],
+        scopeOptions: [{ scope: 'session', variant: 'edit-mode', label: 'Edit without asking in the folders Claude may change, from now on in this discussion' }],
       });
     });
 
@@ -875,7 +833,6 @@ describe('PermissionManager', () => {
 
       expect(capturedAction).not.toBeNull();
       // Should fall back to requesting tool name
-      expect(capturedAction?.permissionInfo?.alwaysAllowLabel).toBe('Allow Bash this session');
       // An empty rule list persists nothing, so it must not become a project option
       expect(capturedAction?.permissionInfo?.scopeOptions.map(o => o.scope)).toEqual(['session']);
     });
@@ -903,8 +860,7 @@ describe('PermissionManager', () => {
 
       expect(capturedAction).not.toBeNull();
       expect(capturedAction?.permissionInfo).toBeDefined();
-      expect(capturedAction?.permissionInfo?.description).toContain('Add directories');
-      expect(capturedAction?.permissionInfo?.scopeOptions.map(o => o.scope)).toEqual(['session']);
+      expect(capturedAction?.permissionInfo?.scopeOptions.map((o) => o.label)).toEqual(['Allow any Bash command in this discussion']);
     });
 
     it('should deduplicate tool names across suggestions', async () => {
@@ -938,8 +894,8 @@ describe('PermissionManager', () => {
       expect(capturedAction).not.toBeNull();
       // Should show single tool, not "2 tools"
       expect(capturedAction?.permissionInfo?.scopeOptions.map(o => o.label)).toEqual([
-        'Allow Bash this session',
-        'Allow Bash in project',
+        'Allow any Bash command in this discussion',
+        'Allow any Bash command in every discussion of this project',
       ]);
     });
   });
@@ -951,6 +907,7 @@ describe('PermissionManager', () => {
       input: Record<string, unknown>,
       suggestions: PermissionUpdate[] | undefined,
       chosenScope: 'session' | 'project',
+      chosenVariant?: PermissionOptionVariant,
     ): Promise<{ action: PendingAction; result: Extract<PermissionResult, { behavior: 'allow' }> }> {
       const canUseTool = permissionManager.createCanUseToolCallback();
       const pending = canUseTool(toolName, input, {
@@ -967,6 +924,7 @@ describe('PermissionManager', () => {
         approved: true,
         alwaysAllow: true,
         chosenScope,
+        ...(chosenVariant ? { chosenVariant } : {}),
       });
       const result = await pending;
       if (result?.behavior !== 'allow') {
@@ -985,22 +943,40 @@ describe('PermissionManager', () => {
       { type: 'setMode', mode: 'acceptEdits', destination: 'session' },
     ];
 
-    it('offers a project option for a file edit whose only suggestion is acceptEdits', async () => {
+    it('offers a file edit whose only suggestion is acceptEdits "edit without asking", as it is: never the tool whole', async () => {
       const { action } = await requestAndApprove('Write', { file_path: '/tmp/project/a.txt', content: 'x' }, WRITE_SUGGESTIONS, 'project');
 
+      expect(action.permissionInfo?.scopeOptions).toEqual([{ scope: 'session', variant: 'edit-mode', label: 'Edit without asking in the folders Claude may change, from now on in this discussion' }]);
+    });
+
+    it('grants nothing for an option the card did not offer: the write is allowed once', async () => {
+      const { result } = await requestAndApprove('Write', { file_path: '/tmp/project/a.txt', content: 'x' }, WRITE_SUGGESTIONS, 'project');
+
+      expect(result.behavior).toBe('allow');
+      expect(result.updatedPermissions).toBeUndefined();
+    });
+
+    // What the bundled CLI suggested for a Write outside the project
+    // (main.log, 2026-11-29 21:37:41): acceptEdits and the folder.
+    const OUTSIDE_SUGGESTIONS: PermissionUpdate[] = [
+      { type: 'setMode', mode: 'acceptEdits', destination: 'session' },
+      { type: 'addDirectories', directories: ['/tmp'], destination: 'session' },
+    ];
+
+    it("offers a write outside the folders its folder, for this discussion or the project, besides editing without asking", async () => {
+      const { action } = await requestAndApprove('Write', { file_path: '/tmp/toto.test', content: 'x' }, OUTSIDE_SUGGESTIONS, 'session', 'folder');
+
       expect(action.permissionInfo?.scopeOptions).toEqual([
-        { scope: 'session', label: 'Allow Write this session', description: 'Set mode: acceptEdits' },
-        { scope: 'project', label: 'Allow Write in project', description: 'Allow Write for this project' },
+        { scope: 'session', variant: 'edit-mode', label: 'Edit without asking in the folders Claude may change, from now on in this discussion' },
+        { scope: 'session', variant: 'folder', folders: ['/tmp'], label: 'Add /tmp to the folders Claude may change in this discussion' },
+        { scope: 'project', variant: 'folder', folders: ['/tmp'], label: 'Add /tmp to the folders Claude may change in every discussion of this project' },
       ]);
     });
 
-    it('persists a rule for the requesting tool, not the mode, when project is chosen', async () => {
-      const { result } = await requestAndApprove('Write', { file_path: '/tmp/project/a.txt', content: 'x' }, WRITE_SUGGESTIONS, 'project');
+    it('grants the folder alone for the folder option: no mode, no rule', async () => {
+      const { result } = await requestAndApprove('Write', { file_path: '/tmp/toto.test', content: 'x' }, OUTSIDE_SUGGESTIONS, 'session', 'folder');
 
-      const persisted = result.updatedPermissions?.filter(u => u.destination === 'localSettings');
-      expect(persisted).toEqual([
-        { type: 'addRules', rules: [{ toolName: 'Write' }], behavior: 'allow', destination: 'localSettings' },
-      ]);
+      expect(result.updatedPermissions).toEqual([{ type: 'addDirectories', directories: ['/tmp'], destination: 'session' }]);
     });
 
     it('persists nothing to disk when session is chosen', async () => {
@@ -1040,15 +1016,15 @@ describe('PermissionManager', () => {
       );
 
       expect(action.permissionInfo?.scopeOptions).toEqual([
-        { scope: 'session', label: 'Allow Read this session', description: 'Allow Read for this session' },
-        { scope: 'project', label: 'Allow Read in project', description: 'Allow Read for this project' },
+        { scope: 'session', label: 'Allow reading any file in this discussion' },
+        { scope: 'project', label: 'Allow reading any file in every discussion of this project' },
       ]);
       // The session's rule is Philibert's to keep and give the CLI as a
       // rule it can take back: not handed back with the answer.
       expect(result.updatedPermissions).toBeUndefined();
     });
 
-    it('names a path the CLI suggests for the project "this folder" or "this file", never in full', async () => {
+    it("names a path the CLI suggests as the asked file's folder rather than in full", async () => {
       const folder = await requestAndApprove(
         'Read',
         { file_path: TASK_FILE },
@@ -1056,8 +1032,8 @@ describe('PermissionManager', () => {
         'project',
       );
       expect(folder.action.permissionInfo?.scopeOptions.filter(o => o.variant === 'narrow')).toEqual([
-        { scope: 'session', variant: 'narrow', label: 'Allow Read (this folder) this session', description: 'Allow only Read (this folder) for this session' },
-        { scope: 'project', variant: 'narrow', label: 'Allow Read (this folder) in project', description: 'Allow only Read (this folder) for this project' },
+        { scope: 'session', variant: 'narrow', label: "Allow reading files in this file's folder in this discussion" },
+        { scope: 'project', variant: 'narrow', label: "Allow reading files in this file's folder in every discussion of this project" },
       ]);
 
       const file = await requestAndApprove(
@@ -1066,7 +1042,8 @@ describe('PermissionManager', () => {
         [{ type: 'addRules', rules: [{ toolName: 'Edit', ruleContent: '//home/user/project/src/a.ts' }], behavior: 'allow', destination: 'localSettings' }],
         'project',
       );
-      expect(file.action.permissionInfo?.scopeOptions.find(o => o.scope === 'project' && o.variant === 'narrow')?.label).toBe('Allow Edit (this file) in project');
+      // A file tool's options are the discussion's edit mode and folders, never a rule of its own.
+      expect(file.action.permissionInfo?.scopeOptions.map((o) => o.variant)).toEqual(['edit-mode']);
     });
 
     // Reported: Monitor's card offered "Allow Bash for this project", and
@@ -1084,10 +1061,10 @@ describe('PermissionManager', () => {
       const { action, result } = await requestAndApprove('Monitor', MONITOR_INPUT, MONITOR_SUGGESTIONS, 'project');
 
       expect(action.permissionInfo?.scopeOptions.map(o => o.label)).toEqual([
-        'Allow Monitor this session',
-        'Allow this exact command this session',
-        'Allow Monitor in project',
-        'Allow this exact command in project',
+        'Allow this exact command in this discussion',
+        'Allow Monitor in this discussion',
+        'Allow this exact command in every discussion of this project',
+        'Allow Monitor in every discussion of this project',
       ]);
       expect(result.updatedPermissions).toEqual([
         { type: 'addRules', rules: [{ toolName: 'Monitor' }], behavior: 'allow', destination: 'localSettings' },
@@ -1137,8 +1114,8 @@ describe('PermissionManager', () => {
       const { action, result } = await requestAndApprove('Bash', { command: 'touch probe-one.txt' }, BASH_SUGGESTIONS, 'project');
 
       expect(action.permissionInfo?.scopeOptions.filter(o => o.scope === 'project').map(o => o.label)).toEqual([
-        'Allow Bash (…/project) in project',
-        'Allow this exact command in project',
+        'Allow this exact command, and add /tmp/project to the folders Claude may change in every discussion of this project',
+        'Allow any Bash command, and add /tmp/project to the folders Claude may change in every discussion of this project',
       ]);
       expect(result.updatedPermissions?.filter(u => u.destination === 'localSettings')).toEqual([
         { type: 'addRules', rules: [{ toolName: 'Bash' }], behavior: 'allow', destination: 'localSettings' },
@@ -1162,11 +1139,9 @@ describe('PermissionManager', () => {
       const { action, result } = await requestAndApprove('Bash', { command, description: 'Wait for the checkout and merge to finish', run_in_background: true }, suggestions, 'project');
 
       const narrow = action.permissionInfo!.scopeOptions.find((o) => o.scope === 'project' && o.variant === 'narrow')!;
-      expect(narrow.label).toBe('Allow these 4 commands of the line in project');
-      expect(narrow.description).toBe('Allow only these 4 commands of the line for this project');
+      expect(narrow.label).toBe('Allow these 4 commands of the line in every discussion of this project');
       for (const option of action.permissionInfo!.scopeOptions) {
         expect(option.label).not.toContain('bjm82j1ga');
-        expect(option.description).not.toContain('bjm82j1ga');
       }
       // Shortened on screen only: the rules the CLI wrote are what it gets.
       permissionManager = new PermissionManager(mockConfigService, emitToolUse);
@@ -1184,14 +1159,12 @@ describe('PermissionManager', () => {
       const command = "git ls-files | grep -iE '(progress|status|todo|plan|notes|resume|handoff)[^/]*\\.md$'; echo ---; git status --short --ignored | grep -iE '\\.md' | head -50";
       const rules = [{ toolName: 'Bash', ruleContent: "grep -iE '(progress|status|todo|plan|notes|resume|handoff)[^/]*\\.md$'" }];
       const suggestions: PermissionUpdate[] = [{ type: 'addRules', rules, behavior: 'allow', destination: 'localSettings' }];
-      const { action } = await requestAndApprove('Bash', { command, description: 'List tracked and untracked status-like markdown files' }, suggestions, 'project');
+      const { action } = await requestAndApprove('Bash', { command }, suggestions, 'project');
 
       const narrow = action.permissionInfo!.scopeOptions.find((o) => o.scope === 'project' && o.variant === 'narrow')!;
-      expect(narrow.label).toBe('Allow this command of the line in project');
-      expect(narrow.description).toBe('Allow only this command of the line for this project');
+      expect(narrow.label).toBe('Allow this command of the line in every discussion of this project');
       for (const option of action.permissionInfo!.scopeOptions) {
         expect(option.label).not.toContain('grep');
-        expect(option.description).not.toContain('grep');
       }
     });
 
@@ -1200,8 +1173,8 @@ describe('PermissionManager', () => {
       const suggestions: PermissionUpdate[] = [{ type: 'addRules', rules: [{ toolName: 'Bash', ruleContent: prefix }], behavior: 'allow', destination: 'localSettings' }];
       const { action } = await requestAndApprove('Bash', { command: 'npm run build' }, suggestions, 'project');
       expect(action.permissionInfo!.scopeOptions.filter((o) => o.variant === 'narrow').map((o) => o.label)).toEqual([
-        `Allow Bash (${prefix}) this session`,
-        `Allow Bash (${prefix}) in project`,
+        'Allow commands starting with "npm run" in this discussion',
+        'Allow commands starting with "npm run" in every discussion of this project',
       ]);
     });
 
@@ -1210,17 +1183,17 @@ describe('PermissionManager', () => {
       const command = 'Get-ChildItem -Force | Select-Object Mode,Name,Length; Get-ChildItem -Directory | ForEach-Object { "--- $($_.Name)"; Get-ChildItem $_.FullName -Force | Select-Object -First 30 -ExpandProperty Name }';
       const { action, result } = await requestAndApprove(
         'PowerShell',
-        { command, description: 'List working directory contents' },
+        { command },
         [{ type: 'addRules', rules: [{ toolName: 'PowerShell', ruleContent: command }], behavior: 'allow', destination: 'localSettings' }],
         'project',
       );
 
-      // Short labels: the command is never repeated in a button.
+      // Short labels: the command is never repeated in an option.
       expect(action.permissionInfo?.scopeOptions).toEqual([
-        { scope: 'session', label: 'Allow PowerShell this session', description: 'Allow PowerShell for this session' },
-        { scope: 'session', variant: 'narrow', label: 'Allow this exact command this session', description: 'Allow only this exact command for this session' },
-        { scope: 'project', label: 'Allow PowerShell in project', description: 'Allow PowerShell for this project' },
-        { scope: 'project', variant: 'narrow', label: 'Allow this exact command in project', description: 'Allow only this exact command for this project' },
+        { scope: 'session', variant: 'narrow', label: 'Allow this exact command in this discussion' },
+        { scope: 'session', label: 'Allow any PowerShell command in this discussion' },
+        { scope: 'project', variant: 'narrow', label: 'Allow this exact command in every discussion of this project' },
+        { scope: 'project', label: 'Allow any PowerShell command in every discussion of this project' },
       ]);
       expect(result.updatedPermissions).toEqual([
         { type: 'addRules', rules: [{ toolName: 'PowerShell' }], behavior: 'allow', destination: 'localSettings' },
@@ -1409,7 +1382,7 @@ describe('PermissionManager', () => {
         ],
       });
       const narrow = capturedAction!.permissionInfo!.scopeOptions.find((o) => o.scope === 'session' && o.variant === 'narrow');
-      expect(narrow?.label).toBe('Allow Bash (npm test *) this session');
+      expect(narrow?.label).toBe('Allow commands starting with "npm test" in this discussion');
 
       await pm.handleActionResponse({
         conversationId: 'conv-1', actionId, approved: true, alwaysAllow: true, chosenScope: 'session', chosenVariant: 'narrow',
@@ -1470,10 +1443,10 @@ describe('PermissionManager', () => {
         input: { file_path: '/tmp/toto.test', content: 'x' },
         suggestions: [{ type: 'addDirectories', directories: ['/tmp'], destination: 'session' }],
       });
-      await pm.handleActionResponse({ conversationId: 'conv-1', actionId, approved: true, alwaysAllow: true, chosenScope: 'session' });
+      await pm.handleActionResponse({ conversationId: 'conv-1', actionId, approved: true, alwaysAllow: true, chosenScope: 'session', chosenVariant: 'folder' });
 
-      expect([cache.directories('conv-1', true), cache.allowRules('conv-1', true)]).toEqual([['/tmp'], ['Write']]);
-      expect([cache.directories('conv-1', false), cache.allowRules('conv-1', false)]).toEqual([[], []]);
+      expect(cache.directories('conv-1', true)).toEqual(['/tmp']);
+      expect(cache.directories('conv-1', false)).toEqual([]);
     });
 
     it('lets the approved tool run when the CLI could not be given the grant', async () => {
@@ -1734,8 +1707,8 @@ describe('PermissionManager', () => {
             header: 'Library',
             multiSelect: false,
             options: [
-              { label: 'axios', description: 'Popular HTTP client' },
-              { label: 'fetch', description: 'Native browser API' },
+              { label: 'axios' },
+              { label: 'fetch' },
             ],
           },
         ],
@@ -1794,8 +1767,8 @@ describe('PermissionManager', () => {
             header: 'Approach',
             multiSelect: false,
             options: [
-              { label: 'A', description: '' },
-              { label: 'B', description: '' },
+              { label: 'A' },
+              { label: 'B' },
             ],
           },
         ],
@@ -1861,9 +1834,9 @@ describe('PermissionManager', () => {
             header: 'Features',
             multiSelect: true,
             options: [
-              { label: 'a', description: '' },
-              { label: 'b', description: '' },
-              { label: 'c', description: '' },
+              { label: 'a' },
+              { label: 'b' },
+              { label: 'c' },
             ],
           },
         ],
@@ -1952,7 +1925,7 @@ describe('PermissionManager', () => {
     // The SDK passes canUseTool its suggestions and reason, not
     // classifier_approvable.
     const RAW_REQUEST = '{"type":"control_request","request_id":"f2a28a79-d010-4126-b36c-614727908ff0","request":{"subtype":"can_use_tool","tool_name":"Bash","display_name":"Bash","input":{"command":"rm -rf /","description":"probe"},"description":"probe","permission_suggestions":[],"decision_reason":"Dangerous rm operation on critical path: /","decision_reason_type":"safetyCheck","classifier_approvable":false,"tool_use_id":"toolu_danger"}}\n';
-    const DANGER_INPUT = { command: 'rm -rf /', description: 'probe' };
+    const DANGER_INPUT = { command: 'rm -rf /' };
     const dangerOptions = () => ({
       signal: new AbortController().signal, toolUseID: 'toolu_danger', requestId: 'f2a28a79-d010-4126-b36c-614727908ff0',
       suggestions: [] as PermissionUpdate[], decisionReason: 'Dangerous rm operation on critical path: /',
