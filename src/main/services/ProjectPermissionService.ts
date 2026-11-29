@@ -22,7 +22,7 @@ import { SHELL_TOOLS } from '../../shared/session-permissions';
 import type {
   ProjectPermissionEntry,
   ProjectPermissionSource,
-  WholeShellGrant,
+  ToolGrant,
 } from '../../shared/types';
 import { ValidationError, ERROR_CODES } from '../errors';
 import logger from '../utils/logger';
@@ -34,6 +34,7 @@ import {
 } from '../utils/projectSettings';
 
 import { userSettingsFile } from './claude/claude-files';
+import { FILE_WRITE_TOOLS } from './claude/file-protection';
 
 interface RawSettings {
   permissions?: {
@@ -66,24 +67,29 @@ export class ProjectPermissionService {
   }
 
   /**
-   * The shell tools allowed whole — any command, without asking — by a saved
-   * rule that a discussion of this project gets: the project's settings
-   * files ('project') and Claude Code's user settings ('global'); with no
-   * project, the user settings' only. The rule is the tool's name alone, as
-   * "Allow … in project" and "… everywhere" save it; a rule for some
-   * commands (`Bash(npm test)`) is not one.
+   * What a saved rule lets a discussion of this project change without
+   * asking — shell commands (Bash, PowerShell) and Claude's file tools
+   * (Write, Edit, NotebookEdit): the project's settings files ('project')
+   * and Claude Code's user settings ('global'); with no project, the user
+   * settings' only. A rule of the tool's name alone (as "Allow … in project"
+   * saves it) is the tool whole; `Bash(npm test *)` some of its uses. Each
+   * once.
    */
-  wholeShellGrants(workingDirectory: string | null, userSettings: string = userSettingsFile()): WholeShellGrant[] {
-    const whole = (file: string): string[] =>
-      this.toStrings(readJsonFile<RawSettings>(file).permissions?.allow).filter((rule) => SHELL_TOOLS.has(rule));
+  changeGrants(workingDirectory: string | null, userSettings: string = userSettingsFile()): ToolGrant[] {
+    const changes = (rule: string) => {
+      const tool = RULE_PATTERN.exec(rule)?.[1] ?? rule;
+      return SHELL_TOOLS.has(tool) || Object.hasOwn(FILE_WRITE_TOOLS, tool);
+    };
+    const shellRules = (file: string): string[] =>
+      this.toStrings(readJsonFile<RawSettings>(file).permissions?.allow).filter(changes);
     const project = new Set(workingDirectory === null
       ? []
-      : [...whole(getLocalSettingsPath(workingDirectory)), ...whole(getSharedSettingsPath(workingDirectory))]);
-    const global = new Set(whole(userSettings));
-    return [
-      ...[...project].map((toolName): WholeShellGrant => ({ toolName, scope: 'project' })),
-      ...[...global].map((toolName): WholeShellGrant => ({ toolName, scope: 'global' })),
-    ];
+      : [...shellRules(getLocalSettingsPath(workingDirectory)), ...shellRules(getSharedSettingsPath(workingDirectory))]);
+    const grant = (scope: ToolGrant['scope']) => (rule: string): ToolGrant => {
+      const match = RULE_PATTERN.exec(rule);
+      return match ? { toolName: match[1], ruleContent: match[2], scope } : { toolName: rule, scope };
+    };
+    return [...[...project].map(grant('project')), ...[...new Set(shellRules(userSettings))].map(grant('global'))];
   }
 
   /**

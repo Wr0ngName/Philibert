@@ -12,11 +12,12 @@
  * keeps its state while another tab is looked at.
  */
 
-import type { AutoArchiveDays, CompletionNotifications, ExecutionMode, LogLevel, SessionRetention, SidebarLayout, UpdateChannel, UsageLimitWaitDays, WhisperModelId, WholeShellGrant } from '@shared/types';
+import type { AutoArchiveDays, CompletionNotifications, ExecutionMode, LogLevel, SessionRetention, SidebarLayout, UpdateChannel, UsageLimitWaitDays, WhisperModelId, ToolGrant } from '@shared/types';
 import { AUTO_ARCHIVE_DAYS, CLAUDE_DEFAULT_SESSION_RETENTION_DAYS, DEFAULT_CONFIG, SESSION_RETENTION_STOPS, USAGE_LIMIT_WAIT_DAYS } from '@shared/types';
 import type { SettingsTab } from '@shared/settings-tabs';
 import { GENERAL_SETTINGS_TABS, SETTINGS_TABS } from '@shared/settings-tabs';
 import { sandboxListLines, unsandboxedByDefaultWarning } from '@shared/sandbox';
+import { SHELL_TOOLS } from '@shared/session-permissions';
 import { DEFAULT_WHISPER_MODEL, WHISPER_AUTO_LANGUAGE, WHISPER_MODELS } from '@shared/speech';
 import type { ClaudeCodePromptMode } from '@shared/system-prompt';
 import { ref, computed, nextTick, watch, onMounted } from 'vue';
@@ -228,14 +229,16 @@ const sandboxDefaultOffWarning = ref<string | null>(null);
  * run unasked, and in how many projects: the rules saved everywhere, and
  * those of each project with a discussion, archived ones too.
  */
-async function wholeShellGrantsForNewDiscussions(): Promise<{ grants: WholeShellGrant[]; projects: number }> {
+async function wholeToolGrantsForNewDiscussions(): Promise<{ grants: ToolGrant[]; projects: number }> {
   const folders = await window.electron.conversation.projectFolders(settingsStore.config.autoArchiveDays);
   const [everywhere, ...perProject] = await Promise.all([
-    window.electron.claude.getWholeShellGrants(null),
-    ...[...folders.active, ...folders.archived].map((dir) => window.electron.claude.getWholeShellGrants(dir)),
+    window.electron.claude.getToolGrants(null),
+    ...[...folders.active, ...folders.archived].map((dir) => window.electron.claude.getToolGrants(dir)),
   ]);
-  const inProjects = perProject.map((grants) => grants.filter((g) => g.scope === 'project'));
-  return { grants: [...everywhere, ...inProjects.flat()], projects: inProjects.filter((grants) => grants.length > 0).length };
+  // Any command: a saved rule for some commands is said by the card that saved it.
+  const whole = (grants: ToolGrant[]) => grants.filter((g) => !g.ruleContent && SHELL_TOOLS.has(g.toolName));
+  const inProjects = perProject.map((grants) => whole(grants).filter((g) => g.scope === 'project'));
+  return { grants: [...whole(everywhere), ...inProjects.flat()], projects: inProjects.filter((grants) => grants.length > 0).length };
 }
 
 /**
@@ -246,7 +249,7 @@ async function wholeShellGrantsForNewDiscussions(): Promise<{ grants: WholeShell
 async function setSandboxDefault(value: boolean): Promise<void> {
   if (!value && sandboxDefaultOffWarning.value === null) {
     try {
-      const { grants, projects } = await wholeShellGrantsForNewDiscussions();
+      const { grants, projects } = await wholeToolGrantsForNewDiscussions();
       sandboxDefaultOffWarning.value = unsandboxedByDefaultWarning(grants, projects);
     } catch (err) {
       // Not knowing what is allowed, it is not changed unasked either.

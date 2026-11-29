@@ -135,7 +135,7 @@ describe('revoke', () => {
   });
 });
 
-describe('wholeShellGrants', () => {
+describe('wholeToolGrants', () => {
   let userSettings: string;
 
   beforeEach(() => {
@@ -143,16 +143,19 @@ describe('wholeShellGrants', () => {
   });
 
   it('is empty without settings files', () => {
-    expect(service.wholeShellGrants(projectDir, userSettings)).toEqual([]);
+    expect(service.changeGrants(projectDir, userSettings)).toEqual([]);
   });
 
-  it("names each shell a saved rule allows whole, for the project (either file, once) and everywhere — not a rule for some commands, nor another tool", () => {
+  it("names each shell and file-tool rule saved for the project (either file, once) and everywhere — whole or for some uses — and no other tool's", () => {
     writeSettings('settings.local.json', { permissions: { allow: ['Bash', 'Bash(npm test)', 'Write'] } });
     writeSettings('settings.json', { permissions: { allow: ['Bash', 'PowerShell(Get-ChildItem)'] } });
     fs.writeFileSync(userSettings, JSON.stringify({ permissions: { allow: ['PowerShell', 'WebFetch'] }, cleanupPeriodDays: 30 }));
 
-    expect(service.wholeShellGrants(projectDir, userSettings)).toEqual([
+    expect(service.changeGrants(projectDir, userSettings)).toEqual([
       { toolName: 'Bash', scope: 'project' },
+      { toolName: 'Bash', ruleContent: 'npm test', scope: 'project' },
+      { toolName: 'Write', scope: 'project' },
+      { toolName: 'PowerShell', ruleContent: 'Get-ChildItem', scope: 'project' },
       { toolName: 'PowerShell', scope: 'global' },
     ]);
   });
@@ -161,6 +164,6 @@ describe('wholeShellGrants', () => {
     writeSettings('settings.local.json', { permissions: { allow: ['Bash'] } });
     fs.writeFileSync(userSettings, JSON.stringify({ permissions: { allow: ['PowerShell'] } }));
 
-    expect(service.wholeShellGrants(null, userSettings)).toEqual([{ toolName: 'PowerShell', scope: 'global' }]);
+    expect(service.changeGrants(null, userSettings)).toEqual([{ toolName: 'PowerShell', scope: 'global' }]);
   });
 });

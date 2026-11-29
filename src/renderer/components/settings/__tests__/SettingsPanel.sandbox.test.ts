@@ -95,28 +95,28 @@ describe('the shell sandbox in Settings', () => {
 
     /** Bash allowed everywhere, and PowerShell in two of three projects, one of them with archived discussions only. */
     function allowed() {
-      const getWholeShellGrants = vi.fn(async (dir: string | null) => {
+      const getToolGrants = vi.fn(async (dir: string | null) => {
         if (dir === null) return [{ toolName: 'Bash', scope: 'global' }];
         const own = dir === '/p/one' || dir === '/p/old' ? [{ toolName: 'PowerShell', scope: 'project' }] : [];
         return [...own, { toolName: 'Bash', scope: 'global' }];
       });
       fakeElectron({
         config: configApi,
-        claude: { getWholeShellGrants },
+        claude: { getToolGrants },
         conversation: { projectFolders: vi.fn().mockResolvedValue({ active: ['/p/one', '/p/two'], archived: ['/p/old'] }) },
       });
-      return getWholeShellGrants;
+      return getToolGrants;
     }
 
     it('asks first, saying which commands would run unasked and where they were allowed, then saves it off', async () => {
-      const getWholeShellGrants = allowed();
+      const getToolGrants = allowed();
       wrapper = mountSettings();
       await flushPromises();
 
       await toggle(wrapper).trigger('click');
       await flushPromises();
 
-      expect(getWholeShellGrants.mock.calls.map(([dir]) => dir)).toEqual([null, '/p/one', '/p/two', '/p/old']);
+      expect(getToolGrants.mock.calls.map(([dir]) => dir)).toEqual([null, '/p/one', '/p/two', '/p/old']);
       expect(toggle(wrapper).attributes('aria-checked')).toBe('true');
       expect(confirm(wrapper).find('p').text()).toBe(
         'New discussions will start unsandboxed, and Claude will run any Bash or PowerShell command in them without asking (you allowed it everywhere, and in 2 projects): a command can change or delete any of your files, anywhere on this computer.',
@@ -128,6 +128,21 @@ describe('the shell sandbox in Settings', () => {
       await click(wrapper, 'Save Changes');
 
       expect(configApi.set).toHaveBeenCalledWith({ sandbox: expect.objectContaining({ enabledByDefault: false }) });
+    });
+
+    it('does not ask when only some commands, or a file tool, are allowed', async () => {
+      fakeElectron({
+        config: configApi,
+        claude: { getToolGrants: vi.fn().mockResolvedValue([{ toolName: 'Bash', ruleContent: 'npm test', scope: 'global' }, { toolName: 'Write', scope: 'global' }]) },
+      });
+      wrapper = mountSettings();
+      await flushPromises();
+
+      await toggle(wrapper).trigger('click');
+      await flushPromises();
+
+      expect(confirm(wrapper).exists()).toBe(false);
+      expect(toggle(wrapper).attributes('aria-checked')).toBe('false');
     });
 
     it('keeps them sandboxed when told to', async () => {
@@ -145,7 +160,7 @@ describe('the shell sandbox in Settings', () => {
     });
 
     it('asks too when what is allowed cannot be read', async () => {
-      fakeElectron({ config: configApi, claude: { getWholeShellGrants: vi.fn().mockRejectedValue(new Error('unreadable')) } });
+      fakeElectron({ config: configApi, claude: { getToolGrants: vi.fn().mockRejectedValue(new Error('unreadable')) } });
       wrapper = mountSettings();
       await flushPromises();
 

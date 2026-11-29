@@ -19,8 +19,8 @@
 
 import { folderSentence, ruleSentence } from '@shared/grant-label';
 import { leavingSandboxWarning, SANDBOX_NOT_AVAILABLE_CAUTION, SANDBOXED_SHELL_SUMMARY, UNSANDBOXED_SHELL_SUMMARY } from '@shared/sandbox';
-import { SHELL_TOOLS } from '@shared/session-permissions';
-import type { ProjectPermissionEntry, SessionPermissionEntry, WholeShellGrant } from '@shared/types';
+import { entryInForce, FILE_WRITE_TOOL_SET, SHELL_TOOLS } from '@shared/session-permissions';
+import type { ProjectPermissionEntry, SessionPermissionEntry, ToolGrant } from '@shared/types';
 import { ref, computed, onMounted, onUnmounted, watch } from 'vue';
 
 import { useWindowsSandbox } from '../../composables/useWindowsSandbox';
@@ -73,11 +73,12 @@ const leaveWarning = ref<string | null>(null);
  * it is not in force out of it, see shellReach), and the rules saved for
  * the project or everywhere.
  */
-async function wholeShellGrantsOutside(): Promise<WholeShellGrant[]> {
-  const session = permissions.value.flatMap((p): WholeShellGrant[] =>
+async function wholeToolGrantsOutside(): Promise<ToolGrant[]> {
+  const session = permissions.value.flatMap((p): ToolGrant[] =>
     p.kind === 'rule' && SHELL_TOOLS.has(p.toolName) && !p.ruleContent && !p.sandboxed ? [{ toolName: p.toolName, scope: 'session' }] : []);
   const workingDirectory = settingsStore.workingDirectory;
-  const saved = workingDirectory ? await window.electron.claude.getWholeShellGrants(workingDirectory) : [];
+  // Any command: a saved rule for some commands is said by the card that saved it.
+  const saved = (workingDirectory ? await window.electron.claude.getToolGrants(workingDirectory) : []).filter((g) => !g.ruleContent && SHELL_TOOLS.has(g.toolName));
   return [...session, ...saved];
 }
 
@@ -89,7 +90,7 @@ async function wholeShellGrantsOutside(): Promise<WholeShellGrant[]> {
 async function setSandboxed(value: boolean): Promise<void> {
   if (!value && leaveWarning.value === null) {
     try {
-      leaveWarning.value = leavingSandboxWarning(await wholeShellGrantsOutside());
+      leaveWarning.value = leavingSandboxWarning(await wholeToolGrantsOutside());
     } catch (err) {
       // Not knowing what is allowed, it is not left unasked either.
       logger.error('Failed to read the shell grants before leaving the sandbox', { error: err });
@@ -130,28 +131,60 @@ async function setEditWithoutAsking(value: boolean): Promise<void> {
 }
 
 /**
- * The shield's state, its colour: not sandboxed (red) — commands can change
- * any file; sandboxed and editing without asking (amber); sandboxed and
- * asking before edits (green). None with no discussion open.
+ * The permissions saved everywhere that let something change without asking
+ * — shell commands and file tools, in Claude Code's user settings
+ * (ProjectPermissionService.changeGrants). The project's are its listed
+ * permissions (projectPermissions). Read with them, and again each time the
+ * menu opens.
  */
-const shieldState = computed((): 'none' | 'unsandboxed' | 'editing' | 'protected' => {
+const savedChangeGrants = ref<ToolGrant[]>([]);
+
+async function loadSavedChangeGrants(): Promise<void> {
+  try {
+    savedChangeGrants.value = (await window.electron.claude.getToolGrants(null)).filter((g) => g.scope === 'global');
+  } catch (err) {
+    logger.warn('Failed to read the saved permissions', { error: err });
+  }
+}
+
+/** The rules in force for this discussion that let something change without asking, wherever they come from. */
+const unaskedRules = computed((): Array<{ toolName: string }> => [
+  ...permissions.value.flatMap((p) => (p.kind === 'rule' && entryInForce(p, sandboxed.value) ? [p] : [])),
+  ...projectPermissions.value.flatMap((e) => (e.kind === 'rule' ? [{ toolName: e.toolName ?? e.value }] : [])),
+  ...savedChangeGrants.value,
+]);
+
+/**
+ * How far something can change without asking — the shield's colour:
+ * - `anywhere` (red): a Bash or PowerShell command allowed without asking
+ *   runs unsandboxed, so it can change any file;
+ * - `folders` (amber): something changes without asking, but only in the
+ *   folders Claude may change — editing without asking, a file tool
+ *   allowed (its writes elsewhere ask: claude/allowedFolders), or a command
+ *   allowed in the sandbox;
+ * - `asks` (green): every change asks first, sandboxed or not.
+ */
+const shieldState = computed((): 'none' | 'anywhere' | 'folders' | 'asks' => {
   if (!hasDiscussion.value) return 'none';
-  if (!sandboxed.value) return 'unsandboxed';
-  return editWithoutAsking.value ? 'editing' : 'protected';
+  const shell = unaskedRules.value.some((r) => SHELL_TOOLS.has(r.toolName));
+  if (shell && !sandboxed.value) return 'anywhere';
+  const fileTool = unaskedRules.value.some((r) => FILE_WRITE_TOOL_SET.has(r.toolName));
+  return shell || fileTool || editWithoutAsking.value ? 'folders' : 'asks';
 });
 
 const SHIELD_TONE = {
   none: '',
-  unsandboxed: 'text-red-500 dark:text-red-400',
-  editing: 'text-amber-500 dark:text-amber-400',
-  protected: 'text-emerald-600 dark:text-emerald-400',
+  anywhere: 'text-red-500 dark:text-red-400',
+  folders: 'text-amber-500 dark:text-amber-400',
+  asks: 'text-emerald-600 dark:text-emerald-400',
 } as const;
 
+/** What the colour says, on the shield and at the top of the menu. */
 const SHIELD_TITLE = {
   none: '',
-  unsandboxed: 'Not sandboxed: commands can change any of your files',
-  editing: 'Sandboxed, editing without asking in the folders Claude may change',
-  protected: 'Sandboxed, asking before every edit',
+  anywhere: 'Some Bash/PowerShell commands run unasked, unsandboxed: they can change any file',
+  folders: 'Some changes happen unasked, only in the allowed folders',
+  asks: 'Every change asks first',
 } as const;
 
 /** The shield pulses for a moment when its state changes (not with reduced motion: see the style). */
@@ -234,6 +267,7 @@ async function revokeProjectPermission(entry: ProjectPermissionEntry): Promise<v
  */
 async function loadProjectPermissions(): Promise<void> {
   const workingDirectory = settingsStore.workingDirectory;
+  void loadSavedChangeGrants();
   if (!workingDirectory) {
     projectPermissions.value = [];
     return;
@@ -348,8 +382,12 @@ onUnmounted(() => {
           <h3 class="text-sm font-medium text-surface-800 dark:text-surface-200">
             Permissions
           </h3>
-          <p class="text-xs text-surface-500 dark:text-surface-400 mt-0.5">
-            How this discussion runs, and what Claude may do without asking
+          <p
+            v-if="shieldState !== 'none'"
+            :class="['text-xs mt-0.5', SHIELD_TONE[shieldState]]"
+            data-testid="shield-level"
+          >
+            {{ SHIELD_TITLE[shieldState] }}
           </p>
         </div>
 
@@ -360,11 +398,11 @@ onUnmounted(() => {
           data-testid="sandbox-section"
         >
           <div class="flex items-center justify-between gap-2">
-            <span class="text-sm font-medium text-surface-800 dark:text-surface-200">Sandbox shell commands</span>
+            <span class="text-sm font-medium text-surface-800 dark:text-surface-200">Sandbox Bash/PowerShell</span>
             <ToggleSwitch
               :model-value="sandboxed"
               :disabled="!sandboxUsable"
-              label="Sandbox shell commands"
+              label="Sandbox Bash/PowerShell"
               data-testid="sandbox-toggle"
               @update:model-value="setSandboxed"
             />
@@ -375,7 +413,7 @@ onUnmounted(() => {
               class="text-xs mt-1 text-amber-700 dark:text-amber-300"
               data-testid="sandbox-summary"
             >
-              <strong>{{ sandboxSettable ? 'Sandbox not set up on this computer.' : 'Sandbox not available on this computer.' }}</strong>
+              <strong>{{ sandboxSettable ? 'Sandbox not set up.' : 'Sandbox not available.' }}</strong>
               {{ SANDBOX_NOT_AVAILABLE_CAUTION }}
             </p>
             <WindowsSandboxSetup
@@ -413,13 +451,13 @@ onUnmounted(() => {
           </div>
           <template v-else>
             <p
-              :class="['text-xs mt-1', sandboxed ? 'text-surface-500 dark:text-surface-400' : 'text-red-600 dark:text-red-400']"
+              class="text-xs mt-1 text-surface-500 dark:text-surface-400"
               data-testid="sandbox-summary"
             >
               {{ sandboxed ? SANDBOXED_SHELL_SUMMARY : UNSANDBOXED_SHELL_SUMMARY }}
             </p>
             <p class="text-xs text-surface-400 dark:text-surface-500 mt-0.5">
-              For this discussion only, from its next message.
+              From the next message.
             </p>
           </template>
           <!-- Its edit mode, right by the sandbox -->
@@ -437,8 +475,8 @@ onUnmounted(() => {
             data-testid="edit-summary"
           >
             {{ editWithoutAsking
-              ? 'Claude changes files in the folders it may change without asking — commands like rm, mv, cp there too. Outside them, it asks.'
-              : 'Every change to a file asks first.' }}
+              ? 'Edits, and rm/mv/cp, in the allowed folders: unasked.'
+              : 'Every edit asks.' }}
           </p>
           <p
             v-if="otherMode"

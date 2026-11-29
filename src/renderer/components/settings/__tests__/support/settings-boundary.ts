@@ -64,7 +64,7 @@ function defaults(): Api {
       getProjectPermissions: vi.fn().mockResolvedValue([]),
       revokeProjectPermission: vi.fn().mockResolvedValue([]),
       // No shell allowed whole, anywhere.
-      getWholeShellGrants: vi.fn().mockResolvedValue([]),
+      getToolGrants: vi.fn().mockResolvedValue([]),
     },
     // Whether a project's folder is a git repository: not, by default.
     git: { status: vi.fn().mockResolvedValue({ isGitRepo: false, branch: '', dirty: 0, ahead: 0, behind: 0 }) },

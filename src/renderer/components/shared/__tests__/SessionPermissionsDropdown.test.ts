@@ -87,7 +87,7 @@ describe('SessionPermissionsDropdown project permissions', () => {
   it('counts session and project permissions in the badge', async () => {
     const wrapper = await mountOpen();
 
-    expect(wrapper.find('button').attributes('title')).toBe('Sandboxed, asking before every edit — 3 permissions in force');
+    expect(wrapper.find('button').attributes('title')).toBe('Some changes happen unasked, only in the allowed folders — 3 permissions in force');
   });
 
   it('offers revoke only for entries in the local settings file', async () => {
@@ -165,14 +165,14 @@ describe('SessionPermissionsDropdown sandbox', () => {
     id: 'perm-u', kind: 'rule', toolName: 'PowerShell', ruleContent: 'Get-ChildItem', description: '', grantedAt: 0,
   };
 
-  /** The shells allowed whole by a saved rule (main: ProjectPermissionService.wholeShellGrants). */
-  let getWholeShellGrants: ReturnType<typeof vi.fn>;
+  /** The shells allowed whole by a saved rule (main: ProjectPermissionService.wholeToolGrants). */
+  let getToolGrants: ReturnType<typeof vi.fn>;
   /** The running session's edit mode, switched (main: ClaudeCodeService.setEditWithoutAsking). */
   let setEditWithoutAsking: ReturnType<typeof vi.fn>;
 
   beforeEach(() => {
     setActivePinia(createPinia());
-    getWholeShellGrants = vi.fn().mockResolvedValue([]);
+    getToolGrants = vi.fn().mockResolvedValue([]);
     setEditWithoutAsking = vi.fn().mockResolvedValue(undefined);
     (globalThis as unknown as { window: Record<string, unknown> }).window.electron = {
       claude: {
@@ -180,7 +180,7 @@ describe('SessionPermissionsDropdown sandbox', () => {
         revokeSessionPermission: vi.fn(),
         getProjectPermissions: vi.fn().mockResolvedValue([]),
         revokeProjectPermission: vi.fn(),
-        getWholeShellGrants,
+        getToolGrants,
         setEditWithoutAsking,
       },
       config: { set: vi.fn().mockResolvedValue(undefined) },
@@ -221,20 +221,20 @@ describe('SessionPermissionsDropdown sandbox', () => {
 
     expect(reaches(wrapper)).toEqual(['stopped', 'anywhere', 'stopped']);
     expect(wrapper.get('[data-testid="permissions-shield"]').classes()).toContain('text-red-500');
-    expect(wrapper.get('[data-testid="permissions-shield"]').attributes('title')).toContain('Not sandboxed');
+    expect(wrapper.get('[data-testid="permissions-shield"]').attributes('title')).toContain('Some Bash/PowerShell commands run unasked, unsandboxed: they can change any file');
   });
 
   describe('leaving it while a shell is allowed whole', () => {
     const confirm = (wrapper: ReturnType<typeof mount>) => wrapper.find('[data-testid="sandbox-leave-confirm"]');
 
     it('asks first, saying which commands would run unasked, where they were allowed, and what is at risk', async () => {
-      getWholeShellGrants.mockResolvedValue([{ toolName: 'Bash', scope: 'project' }]);
+      getToolGrants.mockResolvedValue([{ toolName: 'Bash', scope: 'project' }]);
       const wrapper = await mountOpen();
 
       await wrapper.get('[data-testid="sandbox-toggle"]').trigger('click');
       await flushPromises();
 
-      expect(getWholeShellGrants).toHaveBeenCalledWith(PROJECT);
+      expect(getToolGrants).toHaveBeenCalledWith(PROJECT);
       expect(useConversationsStore().settingsOf('conv-1').sandboxed).toBe(true);
       expect(confirm(wrapper).find('p').text()).toBe(
         'Out of the sandbox, Claude will run any Bash command without asking (you allowed it for this project): it can change or delete any of your files, anywhere on this computer.',
@@ -247,8 +247,19 @@ describe('SessionPermissionsDropdown sandbox', () => {
       expect(confirm(wrapper).exists()).toBe(false);
     });
 
+    it('leaves at once when only some commands, or a file tool, are allowed: no "any command" to warn of', async () => {
+      getToolGrants.mockResolvedValue([{ toolName: 'Bash', ruleContent: 'npm test', scope: 'project' }, { toolName: 'Write', scope: 'project' }]);
+      const wrapper = await mountOpen();
+
+      await wrapper.get('[data-testid="sandbox-toggle"]').trigger('click');
+      await flushPromises();
+
+      expect(confirm(wrapper).exists()).toBe(false);
+      expect(useConversationsStore().settingsOf('conv-1').sandboxed).toBe(false);
+    });
+
     it('stays sandboxed when told to', async () => {
-      getWholeShellGrants.mockResolvedValue([{ toolName: 'Bash', scope: 'global' }, { toolName: 'PowerShell', scope: 'project' }]);
+      getToolGrants.mockResolvedValue([{ toolName: 'Bash', scope: 'global' }, { toolName: 'PowerShell', scope: 'project' }]);
       const wrapper = await mountOpen();
 
       await wrapper.get('[data-testid="sandbox-toggle"]').trigger('click');
@@ -274,7 +285,7 @@ describe('SessionPermissionsDropdown sandbox', () => {
     });
 
     it('asks too when what is allowed cannot be read', async () => {
-      getWholeShellGrants.mockRejectedValue(new Error('unreadable settings'));
+      getToolGrants.mockRejectedValue(new Error('unreadable settings'));
       const wrapper = await mountOpen();
 
       await wrapper.get('[data-testid="sandbox-toggle"]').trigger('click');
@@ -288,12 +299,17 @@ describe('SessionPermissionsDropdown sandbox', () => {
   describe('its edit mode', () => {
     const shield = (wrapper: ReturnType<typeof mount>) => wrapper.get('[data-testid="permissions-shield"]');
 
+    // Nothing allowed this session: what the colour says is the edit mode's.
+    beforeEach(() => {
+      (window.electron.claude.getSessionPermissions as ReturnType<typeof vi.fn>).mockResolvedValue([]);
+    });
+
     it('is a switch right by the sandbox, off by default: every change asks', async () => {
       const wrapper = await mountOpen();
 
       expect(wrapper.get('[data-testid="edit-toggle"]').attributes('aria-checked')).toBe('false');
-      expect(wrapper.get('[data-testid="edit-summary"]').text()).toBe('Every change to a file asks first.');
-      expect(shield(wrapper).attributes('data-state')).toBe('protected');
+      expect(wrapper.get('[data-testid="edit-summary"]').text()).toBe('Every edit asks.');
+      expect(shield(wrapper).attributes('data-state')).toBe('asks');
       expect(shield(wrapper).classes()).toContain('text-emerald-600');
     });
 
@@ -307,8 +323,8 @@ describe('SessionPermissionsDropdown sandbox', () => {
 
       expect(setEditWithoutAsking).toHaveBeenCalledWith('conv-1', true);
       expect(useConversationsStore().settingsOf('conv-1').editWithoutAsking).toBe(true);
-      expect(wrapper.get('[data-testid="edit-summary"]').text()).toContain('commands like rm, mv, cp there too. Outside them, it asks.');
-      expect(shield(wrapper).attributes('data-state')).toBe('editing');
+      expect(wrapper.get('[data-testid="edit-summary"]').text()).toBe('Edits, and rm/mv/cp, in the allowed folders: unasked.');
+      expect(shield(wrapper).attributes('data-state')).toBe('folders');
       expect(shield(wrapper).classes()).toContain('text-amber-500');
       expect(shield(wrapper).find('svg').classes()).toContain('shield-pulse');
     });
@@ -318,6 +334,67 @@ describe('SessionPermissionsDropdown sandbox', () => {
       const wrapper = await mountOpen();
 
       expect(wrapper.get('[data-testid="edit-other-mode"]').text()).toBe('Claude Code is planning: it changes nothing until you approve its plan.');
+    });
+  });
+
+  describe("the shield's colour: how far something can change without asking", () => {
+    const state = (wrapper: ReturnType<typeof mount>) => wrapper.get('[data-testid="permissions-shield"]').attributes('data-state');
+    const sessionRules = (...entries: SessionPermissionEntry[]) =>
+      (window.electron.claude.getSessionPermissions as ReturnType<typeof vi.fn>).mockResolvedValue(entries);
+    const bash = (sandboxed = false, ruleContent?: string): SessionPermissionEntry => ({
+      id: `b-${String(sandboxed)}-${ruleContent ?? ''}`, kind: 'rule', toolName: 'Bash', description: '', grantedAt: 0,
+      ...(ruleContent ? { ruleContent } : {}), ...(sandboxed ? { sandboxed } : {}),
+    });
+
+    it('is green out of the sandbox when every change asks: nothing changes unless allowed there and then', async () => {
+      sessionRules(SESSION_GRANT);
+      await useConversationsStore().setCurrentSettings({ sandboxed: false });
+      const wrapper = await mountOpen();
+
+      expect(state(wrapper)).toBe('asks');
+      expect(wrapper.get('[data-testid="shield-level"]').text()).toBe('Every change asks first');
+    });
+
+    it('is red out of the sandbox with a command allowed without asking — one command, or the shell whole', async () => {
+      sessionRules(bash(false, 'npm test'));
+      await useConversationsStore().setCurrentSettings({ sandboxed: false });
+
+      expect(state(await mountOpen())).toBe('anywhere');
+    });
+
+    it("is red for a project's or everywhere's command rule too", async () => {
+      sessionRules();
+      (window.electron.claude.getProjectPermissions as ReturnType<typeof vi.fn>).mockResolvedValue([
+        { kind: 'rule', value: 'Bash(npm test)', toolName: 'Bash', ruleContent: 'npm test', source: 'local' },
+      ]);
+      await useConversationsStore().setCurrentSettings({ sandboxed: false });
+      expect(state(await mountOpen())).toBe('anywhere');
+
+      (window.electron.claude.getProjectPermissions as ReturnType<typeof vi.fn>).mockResolvedValue([]);
+      getToolGrants.mockResolvedValue([{ toolName: 'PowerShell', scope: 'global' }]);
+      expect(state(await mountOpen())).toBe('anywhere');
+      expect(getToolGrants).toHaveBeenCalledWith(null);
+    });
+
+    it('is amber for a command allowed in the sandbox, which stays in the allowed folders', async () => {
+      sessionRules(bash(true));
+
+      expect(state(await mountOpen())).toBe('folders');
+    });
+
+    it('is amber for a file tool allowed, whose writes elsewhere ask', async () => {
+      sessionRules();
+      getToolGrants.mockResolvedValue([{ toolName: 'Write', scope: 'global' }]);
+      await useConversationsStore().setCurrentSettings({ sandboxed: false });
+
+      expect(state(await mountOpen())).toBe('folders');
+    });
+
+    it('is green again out of the sandbox for a command allowed only inside it: it asks again', async () => {
+      sessionRules(bash(true));
+      await useConversationsStore().setCurrentSettings({ sandboxed: false });
+
+      expect(state(await mountOpen())).toBe('asks');
     });
   });
 
@@ -353,7 +430,7 @@ describe('SessionPermissionsDropdown sandbox', () => {
 
       expect(toggle(wrapper)).toEqual({ on: false, disabled: true });
       expect(sandboxLines(wrapper)).toEqual([
-        'Sandbox not set up on this computer. Commands Claude runs can change any of your files: check each one before you allow it.',
+        'Sandbox not set up. Bash/PowerShell run unconfined.',
       ]);
 
       sandbox.windowsStatus.mockResolvedValue({ available: true, installed: true, policyLocked: false, reasons: [] });
@@ -385,7 +462,7 @@ describe('SessionPermissionsDropdown sandbox', () => {
       expect(toggle.attributes('aria-checked')).toBe('false');
       expect(toggle.attributes('disabled')).toBeDefined();
       expect(sandboxLines(wrapper)).toEqual([
-        'Sandbox not available on this computer. Commands Claude runs can change any of your files: check each one before you allow it.',
+        'Sandbox not available. Bash/PowerShell run unconfined.',
       ]);
       expect(setup(wrapper).exists()).toBe(false);
     }

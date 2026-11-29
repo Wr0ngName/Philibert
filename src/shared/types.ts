@@ -637,11 +637,14 @@ export type SessionPermissionEntry =
   });
 
 /**
- * A shell tool allowed whole — any command, without asking — and where:
- * for this discussion ('session'), saved for its project, or everywhere.
+ * A tool allowed without asking, and where: for this discussion ('session'),
+ * saved for its project, or everywhere. Without `ruleContent`, the tool
+ * whole — any command of a shell; with it, what the rule covers
+ * (`npm test *`).
  */
-export interface WholeShellGrant {
+export interface ToolGrant {
   toolName: string;
+  ruleContent?: string;
   scope: PermissionScope;
 }
 
@@ -2464,7 +2467,7 @@ export const IPC_CHANNELS = {
   CLAUDE_GET_PROJECT_PERMISSIONS: 'claude:get-project-permissions',
   /** Remove an allow rule or directory from `.claude/settings.local.json` */
   CLAUDE_REVOKE_PROJECT_PERMISSION: 'claude:revoke-project-permission',
-  CLAUDE_GET_WHOLE_SHELL_GRANTS: 'claude:get-whole-shell-grants',
+  CLAUDE_GET_CHANGE_GRANTS: 'claude:get-change-grants',
   /** Main → renderer: the permission mode Claude Code reports a discussion's session runs in. */
   CLAUDE_PERMISSION_MODE: 'claude:permission-mode',
   /** Renderer → main: edit without asking, or not, in a discussion's running session, now. */

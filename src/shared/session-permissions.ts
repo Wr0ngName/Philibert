@@ -13,6 +13,11 @@ import type { SessionPermissionEntry } from './types';
 /** The tools whose input is a command line, which the CLI writes rules for one command at a time. */
 export const SHELL_TOOLS: ReadonlySet<string> = new Set(['Bash', 'PowerShell']);
 
+/** Claude Code's tools that write files (CLI 2.1.332, by its tool list): see claude/file-protection. */
+export const FILE_WRITE_TOOL_NAMES = ['Write', 'Edit', 'NotebookEdit'] as const;
+export type FileWriteTool = typeof FILE_WRITE_TOOL_NAMES[number];
+export const FILE_WRITE_TOOL_SET: ReadonlySet<string> = new Set(FILE_WRITE_TOOL_NAMES);
+
 /**
  * A rule as the CLI writes it in a settings file: the tool alone, or
  * `Tool(content)` with `\`, `(` and `)` in the content escaped with a

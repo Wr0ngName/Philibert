@@ -10,12 +10,14 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 
-/** Claude Code's tools that write files, and where each takes the file's path: Edit, Write, NotebookEdit on CLI 2.1.332, by its tool list. */
+import type { FileWriteTool } from '../../../shared/session-permissions';
+
+/** Claude Code's tools that write files (FILE_WRITE_TOOL_NAMES), and where each takes the file's path. */
 export const FILE_WRITE_TOOLS: Readonly<Record<string, string>> = {
   Write: 'file_path',
   Edit: 'file_path',
   NotebookEdit: 'notebook_path',
-};
+} satisfies Record<FileWriteTool, string>;
 
 /** The hook matcher for FILE_WRITE_TOOLS. */
 export const FILE_WRITE_TOOLS_MATCHER = Object.keys(FILE_WRITE_TOOLS).join('|');

@@ -12,7 +12,7 @@
  * user's account can, anywhere on the computer.
  */
 
-import type { WholeShellGrant } from './types';
+import type { ToolGrant } from './types';
 
 /**
  * The app's protection settings: what new discussions start with — sandboxed
@@ -139,19 +139,17 @@ export function sandboxListLines(text: string): string[] {
   return text.split('\n').map((line) => line.trim()).filter((line) => line.length > 0);
 }
 
-/** What a sandboxed shell command may do, as the approval card and the permissions menu say it. */
-export const SANDBOXED_SHELL_SUMMARY =
-  'Sandboxed: commands can change files only in the folders Claude may change, and reach only the sites allowed.';
+/** What a sandboxed Bash or PowerShell command may do, as the approval card and the permissions menu say it. */
+export const SANDBOXED_SHELL_SUMMARY = 'Sandboxed: only the allowed folders and sites.';
 
 /** What to be careful about where the sandbox is not available, said after that fact. */
-export const SANDBOX_NOT_AVAILABLE_CAUTION = 'Commands Claude runs can change any of your files: check each one before you allow it.';
+export const SANDBOX_NOT_AVAILABLE_CAUTION = 'Bash/PowerShell run unconfined.';
 
-/** What an unsandboxed shell command may do, as the approval card and the permissions menu say it. */
-export const UNSANDBOXED_SHELL_SUMMARY =
-  'Not sandboxed: a command can change or delete any of your files, anywhere on this computer.';
+/** What an unsandboxed Bash or PowerShell command may do, as the approval card and the permissions menu say it. */
+export const UNSANDBOXED_SHELL_SUMMARY = 'Not sandboxed: can change any file.';
 
 /** "Bash", "Bash or PowerShell": the shell tools named, each once. */
-function shellNames(grants: readonly WholeShellGrant[]): string {
+function shellNames(grants: readonly ToolGrant[]): string {
   return [...new Set(grants.map((g) => g.toolName))].join(' or ');
 }
 
@@ -160,12 +158,12 @@ const UNASKED_RISK = 'change or delete any of your files, anywhere on this compu
 
 /**
  * What leaving the sandbox lets through, for its confirming: the shells
- * allowed whole (WholeShellGrant) whose commands would then run unasked and
+ * allowed whole (ToolGrant) whose commands would then run unasked and
  * unconfined, and where they were allowed. Null with none: leaving needs no
  * confirming. Inside the sandbox those grants reach only its folder, so they
  * are said here, when the discussion leaves it, and not when granted there.
  */
-export function leavingSandboxWarning(grants: readonly WholeShellGrant[]): string | null {
+export function leavingSandboxWarning(grants: readonly ToolGrant[]): string | null {
   if (grants.length === 0) return null;
   const where = [...new Set(grants.map((g) => g.scope))]
     .map((scope) => ({ session: 'in this discussion', project: 'for this project', global: 'everywhere' })[scope])
@@ -178,7 +176,7 @@ export function leavingSandboxWarning(grants: readonly WholeShellGrant[]): strin
  * for its confirming: for this discussion ('session'), or saved for its
  * project or everywhere.
  */
-export function unsandboxedWholeShellWarning(grant: WholeShellGrant): string {
+export function unsandboxedWholeShellWarning(grant: ToolGrant): string {
   const where = { session: 'in this discussion', project: 'in every discussion of this project', global: 'in every discussion' }[grant.scope];
   return `Claude will run any ${grant.toolName} command ${where} without asking. This discussion is not sandboxed: a command can ${UNASKED_RISK}.`;
 }
@@ -190,7 +188,7 @@ export function unsandboxedWholeShellWarning(grant: WholeShellGrant): string {
  * Null with neither, or for this session only: the sandbox holds every
  * command it lets through.
  */
-export function sandboxedWholeShellWarning(grant: WholeShellGrant, unsandboxed: number, newOnesUnsandboxed: boolean): string | null {
+export function sandboxedWholeShellWarning(grant: ToolGrant, unsandboxed: number, newOnesUnsandboxed: boolean): string | null {
   if (grant.scope === 'session' || (unsandboxed === 0 && !newOnesUnsandboxed)) return null;
   const where = grant.scope === 'project' ? 'in every discussion of this project' : 'in every discussion';
   const which = [
@@ -202,11 +200,11 @@ export function sandboxedWholeShellWarning(grant: WholeShellGrant, unsandboxed: 
 
 /**
  * What starting new discussions unsandboxed lets through, for its
- * confirming: the shells allowed whole (WholeShellGrant: 'global', or
+ * confirming: the shells allowed whole (ToolGrant: 'global', or
  * 'project' in `projects` of them) whose commands would run there unasked
  * and unconfined. Null with none.
  */
-export function unsandboxedByDefaultWarning(grants: readonly WholeShellGrant[], projects: number): string | null {
+export function unsandboxedByDefaultWarning(grants: readonly ToolGrant[], projects: number): string | null {
   if (grants.length === 0) return null;
   const where = [
     ...(grants.some((g) => g.scope === 'global') ? ['everywhere'] : []),
