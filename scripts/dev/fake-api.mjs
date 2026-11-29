@@ -10,7 +10,8 @@
  * the Bash tool, in the foreground, then answer once its result is in — for
  * a look at a running command (`run: sleep 120`). `run <ms>: <command>`
  * gives the call that timeout, after which Claude Code moves the command to
- * the background (`run 3000: sleep 60`).
+ * the background (`run 3000: sleep 60`). `run!: <command>` asks for it to run outside
+ * the shell sandbox (`dangerouslyDisableSandbox`), as the model can.
  *
  * `agent: <seconds>` has Claude start a background agent that works that
  * long, a five-second step at a time; `tell agent: <text>` has Claude send
@@ -57,8 +58,12 @@ function replyText(request) {
  * anything else came after, the call is behind.
  */
 function askedCommand(request) {
-  const asked = lastAsked(request, /^run(?: (\d+))?: (.+)$/m);
-  return asked ? { id: `toolu_fake_${Date.now()}`, name: 'Bash', input: { command: asked[2], description: `Run ${asked[2]}`, timeout: Number(asked[1] ?? 600000) } } : null;
+  const asked = lastAsked(request, /^run(!)?(?: (\d+))?: (.+)$/m);
+  if (!asked) return null;
+  const input = { command: asked[3], description: `Run ${asked[3]}`, timeout: Number(asked[2] ?? 600000) };
+  // `run!:` asks to run it outside the sandbox, as the model can.
+  if (asked[1]) input.dangerouslyDisableSandbox = true;
+  return { id: `toolu_fake_${Date.now()}`, name: 'Bash', input };
 }
 
 /** The text of the message just sent, matched against `pattern`, if it is the user's. */
