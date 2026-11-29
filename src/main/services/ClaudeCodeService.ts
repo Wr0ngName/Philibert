@@ -1327,10 +1327,10 @@ export class ClaudeCodeService {
       onSessionIdle: () => {
         this.endStrandedTurn(conversationId, 'session reported idle');
       },
-      onCompacted: (summarizedEverything: boolean) => {
+      onCompacted: () => {
         // The CLI records the prompt anew: the one this session started on.
         const session = this.activeSessions.get(conversationId);
-        if (summarizedEverything && session) this.emitSystemPromptRecorded(conversationId, session.systemPrompt);
+        if (session) this.emitSystemPromptRecorded(conversationId, session.systemPrompt);
       },
       onSessionId: (sessionId: string) => {
         // Capture session ID for constructing SDKUserMessage

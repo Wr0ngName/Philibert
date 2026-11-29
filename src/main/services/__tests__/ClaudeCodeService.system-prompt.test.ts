@@ -232,23 +232,15 @@ describe('what the renderer is told the CLI recorded for a discussion', () => {
     expect(recorded()).toEqual([]);
   });
 
-  it('is the prompt its session started on, once a compaction summarized everything', async () => {
+  it.each([
+    ['summarized everything', {}],
+    ['kept a segment of recent messages', { preserved_segment: { head_uuid: 'h', anchor_uuid: 'a', tail_uuid: 't' } }],
+    ['kept recent messages', { preserved_messages: { anchor_uuid: 'a', uuids: ['h'] } }],
+  ])('is the prompt its session started on, once a compaction %s', async (_kind, metadata) => {
     const session = await started('sdk-1');
 
-    session.push(compacted({}));
+    session.push(compacted(metadata));
 
     await vi.waitFor(() => expect(recorded()).toEqual([FRENCH]));
-  });
-
-  it('is nothing for a compaction that kept recent messages, which carries the record over', async () => {
-    const session = await started('sdk-1');
-
-    session.push(compacted({ preserved_segment: { head_uuid: 'h', anchor_uuid: 'a', tail_uuid: 't' } }));
-    session.push(compacted({ preserved_messages: { anchor_uuid: 'a', uuids: ['h'] } }));
-    // A message after them, said once handled: they were handled before it.
-    session.push({ type: 'system', subtype: 'status', status: 'compacting' });
-    await vi.waitFor(() => expect(mockSend.mock.calls.some((call) => call[0] === IPC_CHANNELS.CLAUDE_SYSTEM_NOTE && call[1] === CONVERSATION)).toBe(true));
-
-    expect(recorded()).toEqual([]);
   });
 });

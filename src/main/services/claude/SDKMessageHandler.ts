@@ -264,13 +264,13 @@ export interface MessageHandlerCallbacks {
    */
   onSessionIdle?: () => void;
   /**
-   * The conversation was compacted. `summarizedEverything`: into its summary
-   * alone, none of its recent messages kept beside it — after which the CLI
-   * records the system prompt anew, the one the session was started on
-   * (CLI 2.1.280, pinned in system-prompt-options.cli.test.ts); one that
-   * keeps recent messages carries the recorded prompt over.
+   * The conversation was compacted — after which the CLI records the system
+   * prompt anew, the one the session was started on, whether the compaction
+   * kept recent messages beside its summary or not (CLI 2.1.332, pinned in
+   * system-prompt-options.cli.test.ts; 2.1.280 carried the recorded prompt
+   * over a compaction that kept recent messages).
    */
-  onCompacted?: (summarizedEverything: boolean) => void;
+  onCompacted?: () => void;
   /**
    * The CLI reports a turn starting — one the user sent, or one it began by
    * itself because a background task finished.
@@ -1228,12 +1228,7 @@ export class SDKMessageHandler {
       this.status = status;
     }
 
-    // The SDK's own words: the kept messages are "Unset when compaction
-    // summarizes everything".
-    if (systemMsg.subtype === 'compact_boundary' && systemMsg.compact_metadata) {
-      const { preserved_messages: keptMessages, preserved_segment: keptSegment } = systemMsg.compact_metadata;
-      this.callbacks.onCompacted?.(!keptMessages && !keptSegment);
-    }
+    if (systemMsg.subtype === 'compact_boundary') this.callbacks.onCompacted?.();
 
     // The CLI swapped models because a safety classifier flagged the turn.
     // Interactive Claude Code shows a "Switch to <model>?" dialog here; an

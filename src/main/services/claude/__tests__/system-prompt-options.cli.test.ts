@@ -8,9 +8,10 @@
  * and through the CLI's own flags as channel mode runs it.
  *
  * And what a discussion is sent once the settings changed after it started:
- * the prompt it started on — resumed on other settings, and compacted on
- * them keeping recent messages — until a compaction summarizes everything,
- * after which it is sent, for good, the prompt that session started on.
+ * the prompt it started on — resumed on other settings — until a compaction,
+ * whether it keeps recent messages or summarizes everything, after which it
+ * is sent, for good, the prompt that session started on (CLI 2.1.332; 2.1.280
+ * kept the old prompt over a compaction that kept recent messages).
  * What the app's banner for such a discussion relies on (@shared/system-prompt,
  * SDKMessageHandler.onCompacted).
  *
@@ -234,16 +235,25 @@ describe.each([
     for (const system of systems) expect(system).not.toContain(GERMAN.instructions);
   }, 2 * REAL_DISK_TEST_TIMEOUT_MS);
 
-  it('is sent it still once compacted on the settings, its recent messages kept', async () => {
-    await startedOnFrench('compacted', ['on German', GERMAN, ['before compacting', '/compact', 'after compacting']]);
+  it('is sent, for good, the prompt it was compacted on, by a compaction keeping its recent messages too', async () => {
+    await startedOnFrench(
+      'compacted',
+      ['on German', GERMAN, ['before compacting', '/compact', 'after compacting']],
+      ['then on Spanish', SPANISH, ['later']],
+    );
 
     if (mode === 'in SDK mode') expect(compactionsOf('compacted', 'on German')).toEqual([expect.objectContaining({ preserved_segment: expect.anything() })]);
-    // The turn, the compaction's summary, the turn after it.
     const systems = systemsOf('compacted', 'on German');
+    // Before: the prompt it started on, the compaction's summary too; after: the one it was compacted on.
     expect(systems.length).toBeGreaterThanOrEqual(3);
-    for (const system of systems) expect(system).toContain(FRENCH.instructions);
-    for (const system of systems) expect(system).not.toContain(GERMAN.instructions);
-  }, 3 * REAL_DISK_TEST_TIMEOUT_MS);
+    expect(systems[0]).toContain(FRENCH.instructions);
+    expect(systems.at(-1)).toContain(GERMAN.instructions);
+    expect(systems.at(-1)).not.toContain(FRENCH.instructions);
+    // Recorded: later settings do not reach it either.
+    const later = systemsOf('compacted', 'then on Spanish');
+    expect(later.length).toBeGreaterThan(0);
+    for (const system of later) expect(system).toContain(GERMAN.instructions);
+  }, 4 * REAL_DISK_TEST_TIMEOUT_MS);
 
   it('is sent, for good, the prompt it was compacted on, once a compaction summarized everything', async () => {
     const name = `compacted whole ${ONE_REPLY_ID}`;
