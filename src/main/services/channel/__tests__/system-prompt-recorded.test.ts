@@ -219,6 +219,17 @@ describe("a channel discussion's sandbox", () => {
     expect(terminals[1].args).toEqual(expect.arrayContaining(['--resume', 'sdk-1', '--add-dir', extra]));
   });
 
+  it('starts its terminal again, resuming, in the edit mode the discussion switched to', async () => {
+    await service.sendMessage(CONVERSATION, 'Hello', folder, undefined, undefined, SANDBOXED);
+    expect(terminals[0].args).not.toContain('--permission-mode');
+
+    await service.sendMessage(CONVERSATION, 'Next', folder, 'sdk-1', undefined, { ...SANDBOXED, editWithoutAsking: true });
+
+    expect(terminals).toHaveLength(2);
+    expect(terminals[0].killed).toBe(true);
+    expect(terminals[1].args).toEqual(expect.arrayContaining(['--resume', 'sdk-1', '--permission-mode', 'acceptEdits']));
+  });
+
   it('does not start without its file protection hook', async () => {
     vi.mocked(ChannelPaths.getFileProtectionHookScript).mockReturnValueOnce(null);
 

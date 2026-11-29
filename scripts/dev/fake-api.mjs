@@ -12,6 +12,7 @@
  * gives the call that timeout, after which Claude Code moves the command to
  * the background (`run 3000: sleep 60`). `run!: <command>` asks for it to run outside
  * the shell sandbox (`dangerouslyDisableSandbox`), as the model can.
+ * `write: <path>` has Claude write that file with the Write tool.
  *
  * `agent: <seconds>` has Claude start a background agent that works that
  * long, a five-second step at a time; `tell agent: <text>` has Claude send
@@ -64,6 +65,15 @@ function askedCommand(request) {
   // `run!:` asks to run it outside the sandbox, as the model can.
   if (asked[1]) input.dangerouslyDisableSandbox = true;
   return { id: `toolu_fake_${Date.now()}`, name: 'Bash', input };
+}
+
+/**
+ * The file the message just sent asks Claude to write, if it is a
+ * `write: <path>` one: a Write call, for a look at a file write's card.
+ */
+function askedWrite(request) {
+  const asked = lastAsked(request, /^write: (.+)$/m);
+  return asked ? { id: `toolu_fake_${Date.now()}`, name: 'Write', input: { file_path: asked[1].trim(), content: 'Written by the fake API.\n' } } : null;
 }
 
 /** The text of the message just sent, matched against `pattern`, if it is the user's. */
@@ -178,7 +188,7 @@ const server = http.createServer((request, response) => {
         setTimeout(() => void stream(response, parsed, '<summary>A development discussion, summarised.</summary>'), COMPACTION_SECONDS * 1000);
         return;
       }
-      const call = parsed.tools?.length ? (agentCall(parsed) ?? askedCommand(parsed)) : null;
+      const call = parsed.tools?.length ? (agentCall(parsed) ?? askedCommand(parsed) ?? askedWrite(parsed)) : null;
       if (call && !call.done && parsed.stream) {
         streamToolCall(response, parsed, call);
         return;

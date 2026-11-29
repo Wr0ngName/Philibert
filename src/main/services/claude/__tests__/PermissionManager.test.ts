@@ -973,6 +973,19 @@ describe('PermissionManager', () => {
       ]);
     });
 
+    it("offers the file's folder when the file protection asked, Claude Code suggesting nothing then", async () => {
+      const canUseTool = permissionManager.createCanUseToolCallback();
+      void canUseTool('Write', { file_path: '/tmp/out/toto.test', content: 'x' }, {
+        signal: new AbortController().signal, toolUseID: 't', requestId: 'r',
+        decisionReason: 'Outside the folders Claude may change in this discussion',
+      });
+      await new Promise(resolve => setImmediate(resolve));
+
+      expect(capturedAction!.permissionInfo?.scopeOptions.map((o) => [o.variant, o.folders ?? null])).toEqual([
+        ['edit-mode', null], ['folder', ['/tmp/out']], ['folder', ['/tmp/out']],
+      ]);
+    });
+
     it('grants the folder alone for the folder option: no mode, no rule', async () => {
       const { result } = await requestAndApprove('Write', { file_path: '/tmp/toto.test', content: 'x' }, OUTSIDE_SUGGESTIONS, 'session', 'folder');
 

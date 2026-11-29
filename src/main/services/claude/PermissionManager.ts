@@ -5,6 +5,8 @@
  * Extracted from ClaudeCodeService for better separation of concerns.
  */
 
+import path from 'node:path';
+
 import type {
   CanUseTool,
   PermissionResult,
@@ -39,7 +41,7 @@ import type ConfigService from '../ConfigService';
 
 import type { SessionPermissionCache } from './SessionPermissionCache';
 import type { CanUseToolRequest } from './can-use-tool-requests';
-import { FILE_WRITE_TOOLS } from './file-protection';
+import { FILE_WRITE_TOOLS, OUTSIDE_FOLDERS_REASON } from './file-protection';
 import { parseGenericToolInput, buildGenericToolDescription } from './tool-input-parser';
 
 
@@ -284,7 +286,7 @@ export class PermissionManager {
         : networkHost
           ? this.networkPermissionInfo(networkHost, offered)
           : isFileTool
-            ? this.fileToolPermissionInfo(offered.suggestions)
+            ? this.fileToolPermissionInfo(offered.suggestions, toolName, input, options.decisionReason)
             : this.describePermissionSuggestions(toolName, offered, input);
       const permissionContext: PermissionContext | undefined =
         (options.blockedPath || options.decisionReason)
@@ -735,13 +737,28 @@ export class PermissionManager {
   /**
    * The options of an ask by one of Claude's file-writing tools: switching
    * the discussion to "edit without asking" (the renderer does that, then
-   * allows this one write), and — when Claude Code suggests one, as it does
-   * for a file outside the folders — adding the file's folder to the folders
-   * Claude may change, for this discussion or the project. Never the tool
-   * whole: a rule for Write lets it write anywhere unasked.
+   * allows this one write), and — for a file outside the folders — adding
+   * its folder to the folders Claude may change, for this discussion or the
+   * project. Never the tool whole: a rule for Write lets it write anywhere
+   * unasked.
+   *
+   * The folder is the one Claude Code suggests when it asks itself (the
+   * file's: `/tmp` for `/tmp/toto.test`, main.log 2026-11-29 21:37:41);
+   * when the file protection is what asks, Claude Code suggests nothing
+   * (measured on CLI 2.1.332), and it is the file's folder likewise.
    */
-  private fileToolPermissionInfo(suggestions: PermissionUpdate[] | undefined): PermissionSuggestionInfo {
-    const folders = [...new Set((suggestions ?? []).flatMap((s) => (s.type === 'addDirectories' ? s.directories : [])))];
+  private fileToolPermissionInfo(
+    suggestions: PermissionUpdate[] | undefined,
+    toolName: string,
+    input: Record<string, unknown>,
+    decisionReason: string | undefined,
+  ): PermissionSuggestionInfo {
+    const suggested = [...new Set((suggestions ?? []).flatMap((s) => (s.type === 'addDirectories' ? s.directories : [])))];
+    // As Claude wrote it: absolute, as its file tools take a path. A relative
+    // one is not resolved here, away from the discussion's folder: no folder
+    // is offered for it.
+    const file = decisionReason === OUTSIDE_FOLDERS_REASON ? input[FILE_WRITE_TOOLS[toolName]] : undefined;
+    const folders = suggested.length > 0 ? suggested : typeof file === 'string' && path.isAbsolute(file) ? [path.dirname(file)] : [];
     const scopeOptions: PermissionScopeOption[] = [
       { scope: 'session', variant: 'edit-mode', label: 'Edit without asking in the folders Claude may change, from now on in this discussion' },
       ...(folders.length > 0
@@ -946,11 +963,9 @@ export class PermissionManager {
       // the answer, the CLI kept them in its own session state, which nothing
       // can remove a rule from — revoking one in the app left it in force.
       // The rest — rules for a settings file, directories — goes back with
-      // the answer, for the CLI to apply. Never a mode: "edit without asking"
-      // is the discussion's own setting, switched in the open
-      // (DiscussionSettings.editWithoutAsking), not something an answer
-      // turns on out of sight.
-      const forwarded = granted.filter((u) => !isSessionAllowRule(u) && u.type !== 'setMode');
+      // the answer, for the CLI to apply. Never a mode: optionUpdates grants
+      // none ("edit without asking" is the discussion's own setting).
+      const forwarded = granted.filter((u) => !isSessionAllowRule(u));
       if (forwarded.length > 0) result.updatedPermissions = forwarded;
 
       const wholeTools = this.wholeToolGrants(granted);
