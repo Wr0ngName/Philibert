@@ -235,9 +235,9 @@ describe("a discussion's sandbox", () => {
 
   describe('on Windows', () => {
     /** On Windows, Claude Code's `sandbox status` answering through the real IPC as given. */
-    async function onWindows(available: boolean): Promise<void> {
+    async function onWindows(available: boolean, installed = false): Promise<void> {
       Object.assign(window.electron, { platform: 'win32' });
-      mainHandlers.set('sandbox:windows-status', () => ({ available, installed: false, policyLocked: false, reasons: [] }));
+      mainHandlers.set('sandbox:windows-status', () => ({ available, installed, policyLocked: false, reasons: [] }));
       await useWindowsSandbox().refresh();
     }
 
@@ -266,7 +266,7 @@ describe("a discussion's sandbox", () => {
       expect(store.settingsOf(id).sandboxed).toBe(true);
     });
 
-    it('waits, on Windows, to know whether the sandbox is offered before a message goes', async () => {
+    it('waits, on Windows, to know whether the sandbox can be used before a message goes', async () => {
       Object.assign(window.electron, { platform: 'win32' });
       mainHandlers.set('sandbox:windows-status', () => ({ available: false, installed: false, policyLocked: false, reasons: [] }));
       store.createNewConversation();
@@ -275,12 +275,15 @@ describe("a discussion's sandbox", () => {
       expect(sends).toEqual([[id, 'hello', expect.objectContaining({ sandboxed: false })]]);
     });
 
-    it('starts it sandboxed where Claude Code offers its sandbox, set up or not', async () => {
-      await onWindows(true);
+    it('starts it unsandboxed where the sandbox is offered but not set up, and sandboxed once it is', async () => {
+      await onWindows(true, false);
       store.createNewConversation();
       const id = await turn('hello');
+      expect(sends.at(-1)).toEqual([id, 'hello', expect.objectContaining({ sandboxed: false })]);
 
-      expect(sends).toEqual([[id, 'hello', expect.objectContaining({ sandboxed: true })]]);
+      await onWindows(true, true);
+      await turn('again');
+      expect(sends.at(-1)).toEqual([id, 'again', expect.objectContaining({ sandboxed: true })]);
     });
   });
 });

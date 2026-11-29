@@ -108,7 +108,7 @@ import { AgentTranscripts } from './claude/agent-transcripts';
 import { observeCanUseToolRequests, type CanUseToolRequest } from './claude/can-use-tool-requests';
 import { claudeAiConnectorAuthPage, readGlobalToolStatuses } from './claude/connectors';
 import { resumePointBefore } from './claude/rewind-point';
-import { sandboxBlocker, sandboxOffered } from './claude/sandboxDependencies';
+import { sandboxBlocker, sandboxUsable } from './claude/sandboxDependencies';
 import { describeSystemPrompt, sdkSystemPrompt, systemPromptFor } from './claude/system-prompt-options';
 import { attachTranscriptImages, cliTempRoot, locateTaskOutput, readTaskOutput } from './claude/task-output';
 import { writeToolResultFile } from './claude/tool-result-file';
@@ -733,7 +733,7 @@ export class ClaudeCodeService {
       model: await this.configService.getSelectedModel(),
       effortLevel: await this.configService.getEffortLevel(),
       thinkingMode: await this.configService.getThinkingMode(),
-      sandboxed: (await this.configService.getSandboxPreferences()).enabledByDefault && await sandboxOffered(process.platform),
+      sandboxed: (await this.configService.getSandboxPreferences()).enabledByDefault && await sandboxUsable(process.platform),
     };
   }
 

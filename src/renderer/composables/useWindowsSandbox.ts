@@ -53,7 +53,7 @@ let reading: Promise<void> | null = null;
  */
 function known(): Promise<void> {
   if (window.electron.platform !== 'win32') return Promise.resolve();
-  if (status.value !== null && status.value.available !== null) return Promise.resolve();
+  if (status.value !== null && status.value.installed !== null) return Promise.resolve();
   reading ??= refresh().finally(() => { reading = null; });
   return reading;
 }
@@ -67,15 +67,22 @@ export function resetWindowsSandboxState(): void {
 }
 
 /**
- * Whether the sandbox can be used here: everywhere but on Windows where
- * Claude Code does not offer it (WindowsSandboxStatus.available). Where it
- * cannot, discussions run unsandboxed and the switches for it are off and
- * cannot be turned on. Reactive: it reads the status.
+ * Whether the sandbox can be used here: everywhere but on Windows, where only
+ * once it is set up — not where Claude Code does not offer it, nor before its
+ * one-time setup, nor while its status cannot be told. Where it cannot,
+ * discussions run unsandboxed and the switches for it are off and cannot be
+ * turned on. Reactive: it reads the status.
  */
-function offered(): boolean {
-  return window.electron.platform !== 'win32' || status.value?.available !== false;
+function usable(): boolean {
+  return window.electron.platform !== 'win32' || status.value?.installed === true;
+}
+
+/** Whether it is not set up but can be, here and now: offered, and not managed by an administrator. */
+function settable(): boolean {
+  const s = status.value;
+  return window.electron.platform === 'win32' && s !== null && s.available === true && s.installed === false && !s.policyLocked;
 }
 
 export function useWindowsSandbox() {
-  return { status, installing, result, offered, known, refresh, install };
+  return { status, installing, result, usable, settable, known, refresh, install };
 }

@@ -231,27 +231,55 @@ describe('SessionPermissionsDropdown sandbox', () => {
 
     const setup = (wrapper: ReturnType<typeof mount>) => wrapper.find('[data-testid="windows-sandbox-setup"]');
 
-    it('says a sandboxed discussion cannot start while the sandbox is not set up, and sets it up from here', async () => {
+    /** The switch's state: on or off, and whether it can be changed. */
+    const toggle = (wrapper: ReturnType<typeof mount>) => {
+      const element = wrapper.get('[data-testid="sandbox-toggle"]');
+      return { on: element.attributes('aria-checked') === 'true', disabled: element.attributes('disabled') !== undefined };
+    };
+
+    it('keeps the switch off until the sandbox is set up, with one line and the setup, then lets it be used', async () => {
       const sandbox = onWindows(false);
+      await useWindowsSandbox().refresh();
       const wrapper = await mountOpen();
 
-      expect(setup(wrapper).text()).toContain('Not set up on this computer yet: a sandboxed discussion cannot start until it is.');
+      expect(toggle(wrapper)).toEqual({ on: false, disabled: true });
+      expect(wrapper.get('[data-testid="sandbox-section"]').findAll('p').map((p) => p.text())).toEqual([
+        'Sandbox not set up on this computer. Commands Claude runs can change any of your files: check each one before you allow it.',
+      ]);
+
       sandbox.windowsStatus.mockResolvedValue({ available: true, installed: true, policyLocked: false, reasons: [] });
       await wrapper.get('[data-testid="windows-sandbox-install"]').trigger('click');
       await flushPromises();
 
       expect(sandbox.installWindows).toHaveBeenCalledTimes(1);
       expect(setup(wrapper).exists()).toBe(false);
+      // The discussion's own choice, sandboxed by default, applies from then on.
+      expect(toggle(wrapper)).toEqual({ on: true, disabled: false });
     });
 
-    /** The switch, off and not to be turned on, and why, with no setup to try. */
+    it('says a declined setup in a few words, and offers it again', async () => {
+      const sandbox = onWindows(false);
+      sandbox.installWindows.mockResolvedValue({ status: 'cancelled', message: 'Install was cancelled at the elevation prompt.' });
+      await useWindowsSandbox().refresh();
+      const wrapper = await mountOpen();
+
+      await wrapper.get('[data-testid="windows-sandbox-install"]').trigger('click');
+      await flushPromises();
+
+      expect(wrapper.get('[data-testid="windows-sandbox-result"]').text()).toBe('Setup cancelled at the Windows prompt.');
+      expect(wrapper.find('[data-testid="windows-sandbox-install"]').exists()).toBe(true);
+    });
+
+    /** The switch, off and not to be turned on, and one line: not available, and what to be careful about. */
     function expectNotOffered(wrapper: ReturnType<typeof mount>): void {
       const toggle = wrapper.get('[data-testid="sandbox-toggle"]');
       expect(toggle.attributes('aria-checked')).toBe('false');
       expect(toggle.attributes('disabled')).toBeDefined();
-      expect(setup(wrapper).text()).toContain('Claude Code does not offer its sandbox on this computer');
-      expect(wrapper.get('[data-testid="sandbox-summary"]').text()).toContain('Not sandboxed');
-      expect(wrapper.find('[data-testid="windows-sandbox-install"]').exists()).toBe(false);
+      const section = wrapper.get('[data-testid="sandbox-section"]');
+      expect(section.findAll('p').map((p) => p.text())).toEqual([
+        'Sandbox not available on this computer. Commands Claude runs can change any of your files: check each one before you allow it.',
+      ]);
+      expect(setup(wrapper).exists()).toBe(false);
     }
 
     it('shows a discussion left sandboxed where Claude Code does not offer its sandbox as running unsandboxed, its switch off for good', async () => {
@@ -276,22 +304,13 @@ describe('SessionPermissionsDropdown sandbox', () => {
       expectNotOffered(wrapper);
     });
 
-    it('says nothing of the setup once it is done', async () => {
+    it('shows the switch as usual, and no setup, once it is set up', async () => {
       onWindows(true);
+      await useWindowsSandbox().refresh();
       const wrapper = await mountOpen();
 
+      expect(toggle(wrapper)).toEqual({ on: true, disabled: false });
       expect(setup(wrapper).exists()).toBe(false);
-    });
-
-    it('says nothing of the setup for a discussion out of the sandbox, which needs none', async () => {
-      const sandbox = onWindows(false);
-      const wrapper = await mountOpen();
-
-      await wrapper.get('[data-testid="sandbox-toggle"]').trigger('click');
-      await flushPromises();
-
-      expect(setup(wrapper).exists()).toBe(false);
-      expect(sandbox.windowsStatus).toHaveBeenCalledTimes(1);
     });
   });
 });

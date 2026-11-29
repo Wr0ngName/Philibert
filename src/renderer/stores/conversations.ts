@@ -1839,12 +1839,12 @@ export const useConversationsStore = defineStore('conversations', () => {
   }
 
   /**
-   * Settings as they apply here: not sandboxed where Claude Code does not
-   * offer its sandbox (useWindowsSandbox) — what a discussion's choice and the
-   * app's default stay, for when it does.
+   * Settings as they apply here: not sandboxed where the sandbox cannot be
+   * used (useWindowsSandbox.usable) — what a discussion's choice and the
+   * app's default stay, for when it can.
    */
   function inEffect(settings: DiscussionSettings): DiscussionSettings {
-    return settings.sandboxed && !useWindowsSandbox().offered() ? { ...settings, sandboxed: false } : settings;
+    return settings.sandboxed && !useWindowsSandbox().usable() ? { ...settings, sandboxed: false } : settings;
   }
 
   /** A discussion's settings as its next message runs on them: see inEffect. */

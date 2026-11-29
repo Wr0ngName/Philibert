@@ -106,7 +106,7 @@ describe('sandboxBlocker', () => {
   it('on Windows, says where to set it up until it is', async () => {
     windowsSetUp(false);
     expect(await (await fresh()).sandboxBlocker('win32', '')).toBe(WINDOWS_SANDBOX_NOT_SET_UP_NOTICE);
-    expect(WINDOWS_SANDBOX_NOT_SET_UP_NOTICE).toContain('Set it up from this discussion\'s permissions menu (the shield) or in Settings, Discussions tab');
+    expect(WINDOWS_SANDBOX_NOT_SET_UP_NOTICE).toContain('Send it again: it runs unsandboxed');
 
     windowsSetUp(true);
     expect(await (await fresh()).sandboxBlocker('win32', '')).toBeNull();
@@ -126,12 +126,15 @@ describe('sandboxBlocker', () => {
     expect(await (await fresh()).sandboxBlocker('darwin', '')).toBeNull();
   });
 
-  it('lets a new discussion start sandboxed everywhere but on Windows where Claude Code does not offer it', async () => {
+  it('lets a new discussion start sandboxed everywhere, on Windows only once the sandbox is set up', async () => {
     windowsSetUp(false, false);
-    expect(await (await fresh()).sandboxOffered('win32')).toBe(false);
-    expect(await (await fresh()).sandboxOffered('linux')).toBe(true);
+    expect(await (await fresh()).sandboxUsable('win32')).toBe(false);
+    expect(await (await fresh()).sandboxUsable('linux')).toBe(true);
 
     windowsSetUp(false, true);
-    expect(await (await fresh()).sandboxOffered('win32')).toBe(true);
+    expect(await (await fresh()).sandboxUsable('win32')).toBe(false);
+
+    windowsSetUp(true, true);
+    expect(await (await fresh()).sandboxUsable('win32')).toBe(true);
   });
 });

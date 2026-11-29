@@ -126,6 +126,9 @@ export function sandboxListLines(text: string): string[] {
 export const SANDBOXED_SHELL_SUMMARY =
   "Sandboxed: it can change files only inside this discussion's folder (and the folders allowed in Settings), and reach only the sites allowed.";
 
+/** What to be careful about where the sandbox is not available, said after that fact. */
+export const SANDBOX_NOT_AVAILABLE_CAUTION = 'Commands Claude runs can change any of your files: check each one before you allow it.';
+
 /** What an unsandboxed shell command may do, as the approval card says it. */
 export const UNSANDBOXED_SHELL_SUMMARY =
   'Not sandboxed: it runs as you, and can read, change or delete anything your account can, anywhere on this computer.';

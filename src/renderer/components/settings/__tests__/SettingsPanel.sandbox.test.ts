@@ -107,13 +107,16 @@ describe('the Windows sandbox setup in Settings', () => {
     wrapper = mountSettings();
     await flushPromises();
 
-    expect(state(wrapper)).toBe('Not set up on this computer yet: a sandboxed discussion cannot start until it is.');
+    expect(state(wrapper)).toBe('Not set up on this computer yet. Until it is, shell commands run unsandboxed — each still asked for unless you allow it.');
+    expect(wrapper.get('[data-testid="sandbox-default-toggle"]').attributes('disabled')).toBeDefined();
     expect(setup(wrapper).text()).toContain('Windows asks for administrator permission');
 
     await click(wrapper, 'Set up the sandbox');
 
     expect(api.installWindows).toHaveBeenCalledTimes(1);
     expect(state(wrapper)).toBe('Set up on this computer.');
+    expect(wrapper.get('[data-testid="sandbox-default-toggle"]').attributes('disabled')).toBeUndefined();
+    expect(wrapper.get('[data-testid="sandbox-default-toggle"]').attributes('aria-checked')).toBe('true');
     expect(wrapper.find('[data-testid="windows-sandbox-install"]').exists()).toBe(false);
     expect(wrapper.find('[data-testid="windows-sandbox-result"]').exists()).toBe(false);
   });
@@ -197,7 +200,7 @@ describe('the Windows sandbox setup in Settings', () => {
     wrapper = mountSettings();
     await flushPromises();
 
-    expect(state(wrapper)).toBe('Could not tell whether it is set up on this computer.');
+    expect(state(wrapper)).toBe('Could not tell whether it is set up on this computer. Until it can, shell commands run unsandboxed.');
     expect(wrapper.find('[data-testid="windows-sandbox-install"]').exists()).toBe(true);
   });
 

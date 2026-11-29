@@ -48,11 +48,14 @@ export function sandboxUnavailableNotice(missing: string[]): string {
     + 'in its permissions menu (the shield) — its commands then run unrestricted.';
 }
 
-/** What a sandboxed discussion says on Windows before the sandbox is set up. */
-export const WINDOWS_SANDBOX_NOT_SET_UP_NOTICE = 'This discussion runs shell commands in a sandbox, and the sandbox '
-  + 'is not set up on this computer yet. Set it up from this discussion\'s permissions menu (the shield) or in '
-  + 'Settings, Discussions tab — Windows asks once for administrator permission — or turn the sandbox off for this '
-  + 'discussion in the same menu: its commands then run unrestricted.';
+/**
+ * What a message sent sandboxed says on Windows before the sandbox is set
+ * up. The app sends it unsandboxed there once it knows (useWindowsSandbox);
+ * this is for a message sent before it could tell.
+ */
+export const WINDOWS_SANDBOX_NOT_SET_UP_NOTICE = 'This message was sent to run sandboxed, and the sandbox is not set up '
+  + 'on this computer. Nothing ran. Send it again: it runs unsandboxed, each shell command still asked for unless you '
+  + 'allow it — or set the sandbox up first, from the permissions menu (the shield).';
 
 /**
  * What a message sent sandboxed says on Windows where Claude Code does not
@@ -79,9 +82,10 @@ export async function sandboxBlocker(platform: NodeJS.Platform, pathValue: strin
 
 /**
  * Whether a new discussion can start sandboxed here: everywhere but on
- * Windows where Claude Code does not offer its sandbox — there it starts
- * unsandboxed, as the app says, rather than unable to run a command.
+ * Windows, where only once the sandbox is set up — as the app shows it
+ * (useWindowsSandbox.usable): not offered, not set up, or not to be told,
+ * a discussion starts unsandboxed rather than unable to run a command.
  */
-export async function sandboxOffered(platform: NodeJS.Platform): Promise<boolean> {
-  return platform !== 'win32' || (await windowsSandboxState()) !== 'not-offered';
+export async function sandboxUsable(platform: NodeJS.Platform): Promise<boolean> {
+  return platform !== 'win32' || (await windowsSandboxState()) === 'ready';
 }

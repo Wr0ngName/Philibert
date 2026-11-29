@@ -17,7 +17,7 @@
  * red while the discussion runs unsandboxed.
  */
 
-import { SANDBOXED_SHELL_SUMMARY, UNSANDBOXED_SHELL_SUMMARY } from '@shared/sandbox';
+import { SANDBOX_NOT_AVAILABLE_CAUTION, SANDBOXED_SHELL_SUMMARY, UNSANDBOXED_SHELL_SUMMARY } from '@shared/sandbox';
 import { SHELL_TOOLS, sessionEntryTitle } from '@shared/session-permissions';
 import type { ProjectPermissionEntry, SessionPermissionEntry } from '@shared/types';
 import { ref, computed, onMounted, onUnmounted, watch } from 'vue';
@@ -57,9 +57,10 @@ const hasPermissions = computed(() => permissionCount.value > 0);
 /** Whether a discussion is open whose sandbox can be set (with none, there is nothing to set it on). */
 const hasDiscussion = computed(() => !!conversationsStore.currentConversationId);
 const sandboxed = computed(() => conversationsStore.currentSettings.sandboxed);
-const isWindows = window.electron.platform === 'win32';
 /** Whether the sandbox can be used here; where it cannot, the switch stays off (useWindowsSandbox). */
-const sandboxOffered = computed(() => useWindowsSandbox().offered());
+const sandboxUsable = computed(() => useWindowsSandbox().usable());
+/** Not usable, only for want of its one-time setup, which can be done from here. */
+const sandboxSettable = computed(() => useWindowsSandbox().settable());
 
 /** Run the discussion's shell commands in the sandbox or not, from its next message on. */
 async function setSandboxed(value: boolean): Promise<void> {
@@ -262,25 +263,37 @@ onUnmounted(() => {
             <span class="text-sm font-medium text-surface-800 dark:text-surface-200">Sandbox shell commands</span>
             <ToggleSwitch
               :model-value="sandboxed"
-              :disabled="!sandboxOffered"
+              :disabled="!sandboxUsable"
               label="Sandbox shell commands"
               data-testid="sandbox-toggle"
               @update:model-value="setSandboxed"
             />
           </div>
-          <p
-            :class="['text-xs mt-1', sandboxed ? 'text-surface-500 dark:text-surface-400' : 'text-red-600 dark:text-red-400']"
-            data-testid="sandbox-summary"
-          >
-            {{ sandboxed ? SANDBOXED_SHELL_SUMMARY : UNSANDBOXED_SHELL_SUMMARY }}
-          </p>
-          <p class="text-xs text-surface-400 dark:text-surface-500 mt-0.5">
-            For this discussion only, from its next message.
-          </p>
-          <WindowsSandboxSetup
-            v-if="isWindows && (sandboxed || !sandboxOffered)"
-            compact
-          />
+          <!-- Not usable here: one line, what it means for the user, and the setup if that is all it lacks; why is in Settings. -->
+          <template v-if="!sandboxUsable">
+            <p
+              class="text-xs mt-1 text-amber-700 dark:text-amber-300"
+              data-testid="sandbox-summary"
+            >
+              <strong>{{ sandboxSettable ? 'Sandbox not set up on this computer.' : 'Sandbox not available on this computer.' }}</strong>
+              {{ SANDBOX_NOT_AVAILABLE_CAUTION }}
+            </p>
+            <WindowsSandboxSetup
+              v-if="sandboxSettable"
+              compact
+            />
+          </template>
+          <template v-else>
+            <p
+              :class="['text-xs mt-1', sandboxed ? 'text-surface-500 dark:text-surface-400' : 'text-red-600 dark:text-red-400']"
+              data-testid="sandbox-summary"
+            >
+              {{ sandboxed ? SANDBOXED_SHELL_SUMMARY : UNSANDBOXED_SHELL_SUMMARY }}
+            </p>
+            <p class="text-xs text-surface-400 dark:text-surface-500 mt-0.5">
+              For this discussion only, from its next message.
+            </p>
+          </template>
         </div>
 
         <!-- Empty state -->

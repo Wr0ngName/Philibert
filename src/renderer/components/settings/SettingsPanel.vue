@@ -225,7 +225,7 @@ const localSandboxWrite = ref('');
 const isWindows = window.electron.platform === 'win32';
 const isLinux = window.electron.platform === 'linux';
 /** Whether the sandbox can be used here; where it cannot, its default shows off (useWindowsSandbox). */
-const sandboxOffered = computed(() => useWindowsSandbox().offered());
+const sandboxUsable = computed(() => useWindowsSandbox().usable());
 
 const authFormRef = ref<InstanceType<typeof AuthForm>>();
 
@@ -835,8 +835,8 @@ function cancel() {
                   </div>
                 </div>
                 <ToggleSwitch
-                  :model-value="localSandboxDefault && sandboxOffered"
-                  :disabled="!sandboxOffered"
+                  :model-value="localSandboxDefault && sandboxUsable"
+                  :disabled="!sandboxUsable"
                   label="Toggle sandboxing new discussions"
                   data-testid="sandbox-default-toggle"
                   @update:model-value="localSandboxDefault = $event"
