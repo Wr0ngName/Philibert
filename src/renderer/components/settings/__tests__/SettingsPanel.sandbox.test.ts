@@ -157,7 +157,7 @@ describe('the Windows sandbox setup in Settings', () => {
     );
   });
 
-  it('says Claude Code does not offer its sandbox here, in its words too, and offers no setup that cannot work', async () => {
+  it('says Claude Code does not offer its sandbox here, in its words too, its default off and not to be turned on', async () => {
     onWindows({ windowsStatus: vi.fn().mockResolvedValue({
       available: false, installed: false, policyLocked: false, reasons: ['The Windows sandbox is not enabled on this build.'],
     }) });
@@ -165,9 +165,22 @@ describe('the Windows sandbox setup in Settings', () => {
     await flushPromises();
 
     expect(state(wrapper)).toContain('Claude Code does not offer its sandbox on this computer: on Windows it is still experimental');
-    expect(state(wrapper)).toContain('New discussions start unsandboxed until it is');
+    expect(state(wrapper)).toContain('Until it is, shell commands run unsandboxed');
     expect(wrapper.get('[data-testid="windows-sandbox-reasons"]').text()).toBe('Claude Code says: The Windows sandbox is not enabled on this build.');
     expect(wrapper.find('[data-testid="windows-sandbox-install"]').exists()).toBe(false);
+    const toggle = wrapper.get('[data-testid="sandbox-default-toggle"]');
+    expect(toggle.attributes('aria-checked')).toBe('false');
+    expect(toggle.attributes('disabled')).toBeDefined();
+  });
+
+  it('keeps the default as saved where Claude Code does not offer its sandbox, for when it does', async () => {
+    onWindows({ windowsStatus: vi.fn().mockResolvedValue({ available: false, installed: false, policyLocked: false, reasons: [] }) });
+    wrapper = mountSettings();
+    await flushPromises();
+
+    await click(wrapper, 'Save Changes');
+
+    expect(configApi.set).toHaveBeenCalledWith(expect.objectContaining({ sandbox: expect.objectContaining({ enabledByDefault: true }) }));
   });
 
   it('offers no setup when an administrator manages it', async () => {

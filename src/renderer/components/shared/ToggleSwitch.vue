@@ -9,6 +9,8 @@ interface Props {
   modelValue: boolean;
   /** What it turns on, for assistive technology. */
   label: string;
+  /** Shown as it is, and cannot be changed. */
+  disabled?: boolean;
 }
 
 const props = defineProps<Props>();
@@ -24,9 +26,11 @@ const emit = defineEmits<{
     role="switch"
     :aria-checked="props.modelValue"
     :aria-label="label"
+    :disabled="props.disabled"
     :class="[
       'relative inline-flex h-6 w-11 shrink-0 items-center rounded-full transition-colors',
       props.modelValue ? 'bg-primary-600' : 'bg-surface-300 dark:bg-surface-600',
+      props.disabled ? 'opacity-50 cursor-not-allowed' : '',
     ]"
     @click="emit('update:modelValue', !props.modelValue)"
   >

@@ -244,24 +244,36 @@ describe('SessionPermissionsDropdown sandbox', () => {
       expect(setup(wrapper).exists()).toBe(false);
     });
 
-    it('says to turn the switch off for a discussion left sandboxed where Claude Code does not offer its sandbox, with no setup to try', async () => {
+    /** The switch, off and not to be turned on, and why, with no setup to try. */
+    function expectNotOffered(wrapper: ReturnType<typeof mount>): void {
+      const toggle = wrapper.get('[data-testid="sandbox-toggle"]');
+      expect(toggle.attributes('aria-checked')).toBe('false');
+      expect(toggle.attributes('disabled')).toBeDefined();
+      expect(setup(wrapper).text()).toContain('Claude Code does not offer its sandbox on this computer');
+      expect(wrapper.get('[data-testid="sandbox-summary"]').text()).toContain('Not sandboxed');
+      expect(wrapper.find('[data-testid="windows-sandbox-install"]').exists()).toBe(false);
+    }
+
+    it('shows a discussion left sandboxed where Claude Code does not offer its sandbox as running unsandboxed, its switch off for good', async () => {
       onWindows(false, false);
       // Sandboxed before it was known not to be offered (as by 0.32.5-rc.5).
       await useConversationsStore().setCurrentSettings({ sandboxed: true });
+      await useWindowsSandbox().refresh();
       const wrapper = await mountOpen();
 
-      expect(setup(wrapper).text()).toContain('this discussion cannot run commands while it is sandboxed: turn the switch off to go on');
-      expect(wrapper.find('[data-testid="windows-sandbox-install"]').exists()).toBe(false);
+      expectNotOffered(wrapper);
+      await wrapper.get('[data-testid="sandbox-toggle"]').trigger('click');
+      await flushPromises();
+      expect(wrapper.get('[data-testid="sandbox-toggle"]').attributes('aria-checked')).toBe('false');
     });
 
-    it('shows a new discussion out of the sandbox where Claude Code does not offer it, with nothing to set up', async () => {
+    it('shows a new discussion out of the sandbox where Claude Code does not offer it, and why', async () => {
       onWindows(false, false);
       // Read at app start, before any discussion is opened.
       await useWindowsSandbox().refresh();
       const wrapper = await mountOpen();
 
-      expect(wrapper.get('[data-testid="sandbox-toggle"]').attributes('aria-checked')).toBe('false');
-      expect(setup(wrapper).exists()).toBe(false);
+      expectNotOffered(wrapper);
     });
 
     it('says nothing of the setup once it is done', async () => {

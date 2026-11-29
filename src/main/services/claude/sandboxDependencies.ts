@@ -54,11 +54,14 @@ export const WINDOWS_SANDBOX_NOT_SET_UP_NOTICE = 'This discussion runs shell com
   + 'Settings, Discussions tab — Windows asks once for administrator permission — or turn the sandbox off for this '
   + 'discussion in the same menu: its commands then run unrestricted.';
 
-/** What a sandboxed discussion says on Windows where Claude Code does not offer its sandbox. */
-export const WINDOWS_SANDBOX_NOT_OFFERED_NOTICE = 'This discussion runs shell commands in a sandbox, and Claude Code '
-  + 'does not offer its sandbox on this computer: on Windows it is still experimental, and not turned on here. '
-  + 'Turn the sandbox off for this discussion in its permissions menu (the shield) to go on — its commands then '
-  + 'run unrestricted, each still asked for unless you allow it.';
+/**
+ * What a message sent sandboxed says on Windows where Claude Code does not
+ * offer its sandbox. The app sends it unsandboxed there once it knows
+ * (useWindowsSandbox); this is for a message sent before it could tell.
+ */
+export const WINDOWS_SANDBOX_NOT_OFFERED_NOTICE = 'This message was sent to run sandboxed, and Claude Code does not '
+  + 'offer its sandbox on this computer: on Windows it is still experimental, and not turned on here. Nothing ran. '
+  + 'Send it again: it runs unsandboxed, each shell command still asked for unless you allow it.';
 
 /**
  * Why a sandboxed discussion cannot start on this platform, in the app's

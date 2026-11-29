@@ -23,6 +23,7 @@ import { ref, computed, nextTick, watch, onMounted } from 'vue';
 import { storeToRefs } from 'pinia';
 
 import { SETTINGS_DIALOG_SIZE } from '../../constants/layout';
+import { useWindowsSandbox } from '../../composables/useWindowsSandbox';
 import { useMcpStore } from '../../stores/mcp';
 import { useSettingsStore } from '../../stores/settings';
 import { useUiStore } from '../../stores/ui';
@@ -223,6 +224,8 @@ const localSandboxDomains = ref('');
 const localSandboxWrite = ref('');
 const isWindows = window.electron.platform === 'win32';
 const isLinux = window.electron.platform === 'linux';
+/** Whether the sandbox can be used here; where it cannot, its default shows off (useWindowsSandbox). */
+const sandboxOffered = computed(() => useWindowsSandbox().offered());
 
 const authFormRef = ref<InstanceType<typeof AuthForm>>();
 
@@ -832,8 +835,11 @@ function cancel() {
                   </div>
                 </div>
                 <ToggleSwitch
-                  v-model="localSandboxDefault"
+                  :model-value="localSandboxDefault && sandboxOffered"
+                  :disabled="!sandboxOffered"
                   label="Toggle sandboxing new discussions"
+                  data-testid="sandbox-default-toggle"
+                  @update:model-value="localSandboxDefault = $event"
                 />
               </div>
               <SandboxListFields

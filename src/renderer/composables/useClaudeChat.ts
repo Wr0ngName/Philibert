@@ -29,6 +29,7 @@ import {
 } from '../utils/usage-limit';
 
 import { useSlashCommands } from './useSlashCommands';
+import { useWindowsSandbox } from './useWindowsSandbox';
 
 // Singleton state for IPC listeners - shared across all composable instances
 // This prevents duplicate listener registration when multiple components use this composable
@@ -290,11 +291,13 @@ export function useClaudeChat() {
       // reactive state, and Electron cannot copy a reactive proxy across the
       // process boundary, so the send threw here before main ever saw it.
       const plainImages = images?.map((image) => ({ ...image }));
+      // On Windows, whether the sandbox can be used, known before the settings go.
+      if (window.electron.platform === 'win32') await useWindowsSandbox().known();
       const turnUuid = await window.electron.claude.send(
         conversationId, content, effectiveCwd, resumeSessionId, plainImages,
         // Its own model, effort and thinking: what was picked in another
         // discussion stays there. A plain copy, as Electron copies across IPC.
-        { ...conversationsStore.settingsOf(conversationId) },
+        { ...conversationsStore.settingsInEffect(conversationId) },
       );
       // The uuid the CLI filed this turn's file checkpoint under: what makes
       // the message a point the rewind dialog can return to. Null for a turn

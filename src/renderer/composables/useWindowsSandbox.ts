@@ -43,23 +43,39 @@ async function install(): Promise<void> {
   await refresh();
 }
 
+/** A read of the status under way, shared by whoever waits for it. */
+let reading: Promise<void> | null = null;
+
+/**
+ * The status, read if it is not known yet — or could not be told last time:
+ * what a message sent on Windows waits for, so it does not go out on a guess
+ * about the sandbox.
+ */
+function known(): Promise<void> {
+  if (window.electron.platform !== 'win32') return Promise.resolve();
+  if (status.value !== null && status.value.available !== null) return Promise.resolve();
+  reading ??= refresh().finally(() => { reading = null; });
+  return reading;
+}
+
 /** Forget what was learnt, as at app start; for tests, which each start one. */
 export function resetWindowsSandboxState(): void {
   status.value = null;
   installing.value = false;
   result.value = null;
+  reading = null;
 }
 
 /**
- * Whether a new discussion can start sandboxed: everywhere but on Windows
- * where Claude Code does not offer its sandbox (WindowsSandboxStatus.available).
- * Until the status is read, it is taken as offered: a discussion started in
- * that moment is held back and says why, it does not run unsandboxed.
+ * Whether the sandbox can be used here: everywhere but on Windows where
+ * Claude Code does not offer it (WindowsSandboxStatus.available). Where it
+ * cannot, discussions run unsandboxed and the switches for it are off and
+ * cannot be turned on. Reactive: it reads the status.
  */
 function offered(): boolean {
   return window.electron.platform !== 'win32' || status.value?.available !== false;
 }
 
 export function useWindowsSandbox() {
-  return { status, installing, result, offered, refresh, install };
+  return { status, installing, result, offered, known, refresh, install };
 }

@@ -22,6 +22,7 @@ import { SHELL_TOOLS, sessionEntryTitle } from '@shared/session-permissions';
 import type { ProjectPermissionEntry, SessionPermissionEntry } from '@shared/types';
 import { ref, computed, onMounted, onUnmounted, watch } from 'vue';
 
+import { useWindowsSandbox } from '../../composables/useWindowsSandbox';
 import { useChatStore } from '../../stores/chat';
 import { useConversationsStore } from '../../stores/conversations';
 import { useMcpStore } from '../../stores/mcp';
@@ -57,6 +58,8 @@ const hasPermissions = computed(() => permissionCount.value > 0);
 const hasDiscussion = computed(() => !!conversationsStore.currentConversationId);
 const sandboxed = computed(() => conversationsStore.currentSettings.sandboxed);
 const isWindows = window.electron.platform === 'win32';
+/** Whether the sandbox can be used here; where it cannot, the switch stays off (useWindowsSandbox). */
+const sandboxOffered = computed(() => useWindowsSandbox().offered());
 
 /** Run the discussion's shell commands in the sandbox or not, from its next message on. */
 async function setSandboxed(value: boolean): Promise<void> {
@@ -259,6 +262,7 @@ onUnmounted(() => {
             <span class="text-sm font-medium text-surface-800 dark:text-surface-200">Sandbox shell commands</span>
             <ToggleSwitch
               :model-value="sandboxed"
+              :disabled="!sandboxOffered"
               label="Sandbox shell commands"
               data-testid="sandbox-toggle"
               @update:model-value="setSandboxed"
@@ -274,7 +278,7 @@ onUnmounted(() => {
             For this discussion only, from its next message.
           </p>
           <WindowsSandboxSetup
-            v-if="isWindows && sandboxed"
+            v-if="isWindows && (sandboxed || !sandboxOffered)"
             compact
           />
         </div>

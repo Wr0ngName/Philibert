@@ -293,9 +293,9 @@ export const useSettingsStore = defineStore('settings', () => {
 
   // Initialize
   function initialize(): void {
-    // Whether Claude Code offers its sandbox here, read once at start: new
-    // discussions on Windows start sandboxed only if it does.
-    if (window.electron.platform === 'win32') void useWindowsSandbox().refresh();
+    // Whether Claude Code offers its sandbox here, read once at start: on
+    // Windows, discussions run sandboxed only if it does.
+    void useWindowsSandbox().known();
     loadConfig().then(() => {
       applyTheme(config.value.theme);
       applyFontSize(config.value.fontSize);

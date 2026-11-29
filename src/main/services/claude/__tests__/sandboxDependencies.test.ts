@@ -112,11 +112,12 @@ describe('sandboxBlocker', () => {
     expect(await (await fresh()).sandboxBlocker('win32', '')).toBeNull();
   });
 
-  it('on Windows where Claude Code does not offer the sandbox, says so and to turn it off, offering no setup', async () => {
+  it('on Windows where Claude Code does not offer the sandbox, says so and to send again, offering no setup', async () => {
     windowsSetUp(false, false);
 
     expect(await (await fresh()).sandboxBlocker('win32', '')).toBe(WINDOWS_SANDBOX_NOT_OFFERED_NOTICE);
     expect(WINDOWS_SANDBOX_NOT_OFFERED_NOTICE).toContain('does not offer its sandbox on this computer');
+    expect(WINDOWS_SANDBOX_NOT_OFFERED_NOTICE).toContain('Send it again: it runs unsandboxed');
     expect(WINDOWS_SANDBOX_NOT_OFFERED_NOTICE).not.toContain('Set it up');
   });
 

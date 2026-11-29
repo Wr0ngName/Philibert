@@ -75,8 +75,7 @@ export const useConversationsStore = defineStore('conversations', () => {
       model: settings.selectedModel,
       effortLevel: settings.effortLevel,
       thinkingMode: settings.thinkingMode,
-      // Not where Claude Code does not offer its sandbox: see useWindowsSandbox.
-      sandboxed: settings.sandbox.enabledByDefault && useWindowsSandbox().offered(),
+      sandboxed: settings.sandbox.enabledByDefault,
     };
   }
 
@@ -1839,9 +1838,23 @@ export const useConversationsStore = defineStore('conversations', () => {
     return stored ? storedSettings(stored) : appSettings();
   }
 
-  /** The settings of the discussion on screen; the app's with none open. */
+  /**
+   * Settings as they apply here: not sandboxed where Claude Code does not
+   * offer its sandbox (useWindowsSandbox) — what a discussion's choice and the
+   * app's default stay, for when it does.
+   */
+  function inEffect(settings: DiscussionSettings): DiscussionSettings {
+    return settings.sandboxed && !useWindowsSandbox().offered() ? { ...settings, sandboxed: false } : settings;
+  }
+
+  /** A discussion's settings as its next message runs on them: see inEffect. */
+  function settingsInEffect(conversationId: string): DiscussionSettings {
+    return inEffect(settingsOf(conversationId));
+  }
+
+  /** The settings of the discussion on screen, as they apply; the app's with none open. */
   const currentSettings = computed((): DiscussionSettings =>
-    currentConversationId.value ? settingsOf(currentConversationId.value) : appSettings());
+    inEffect(currentConversationId.value ? settingsOf(currentConversationId.value) : appSettings()));
 
   /**
    * Change the model, effort, thinking mode or sandbox of the discussion on
@@ -2045,6 +2058,7 @@ export const useConversationsStore = defineStore('conversations', () => {
     // Each discussion's own model, effort, thinking mode and sandbox
     settingsOf,
     currentSettings,
+    settingsInEffect,
     setCurrentSettings,
   };
 });
