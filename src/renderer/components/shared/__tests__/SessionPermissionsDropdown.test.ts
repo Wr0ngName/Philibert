@@ -188,7 +188,7 @@ describe('SessionPermissionsDropdown sandbox', () => {
   it('shows the discussion sandboxed, and every shell grant as reaching only inside it', async () => {
     const wrapper = await mountOpen();
 
-    expect((wrapper.get('[data-testid="sandbox-toggle"]').element as HTMLInputElement).checked).toBe(true);
+    expect(wrapper.get('[data-testid="sandbox-toggle"]').attributes('aria-checked')).toBe('true');
     expect(reaches(wrapper)).toEqual(['sandboxed', 'sandboxed']);
     expect(wrapper.get('[data-testid="permissions-shield"]').classes()).not.toContain('text-red-500');
   });
@@ -196,7 +196,7 @@ describe('SessionPermissionsDropdown sandbox', () => {
   it('takes this discussion out of the sandbox, leaving the default for new ones as it was', async () => {
     const wrapper = await mountOpen();
 
-    await wrapper.get('[data-testid="sandbox-toggle"]').setValue(false);
+    await wrapper.get('[data-testid="sandbox-toggle"]').trigger('click');
     await flushPromises();
 
     expect(useConversationsStore().settingsOf('conv-1').sandboxed).toBe(false);
@@ -207,7 +207,7 @@ describe('SessionPermissionsDropdown sandbox', () => {
   it('out of the sandbox, marks a grant made inside it inactive and one made outside it unrestricted, and the shield red', async () => {
     const wrapper = await mountOpen();
 
-    await wrapper.get('[data-testid="sandbox-toggle"]').setValue(false);
+    await wrapper.get('[data-testid="sandbox-toggle"]').trigger('click');
     await flushPromises();
 
     expect(reaches(wrapper)).toEqual(['inactive', 'unrestricted', 'inactive']);

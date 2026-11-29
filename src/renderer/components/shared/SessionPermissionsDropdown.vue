@@ -30,6 +30,7 @@ import { useUiStore } from '../../stores/ui';
 import { formatTime } from '../../utils/date';
 import { logger } from '../../utils/logger';
 import { projectEntryDetail, projectEntrySourceLabel, projectEntryTitle } from '../../utils/project-permissions';
+import ToggleSwitch from './ToggleSwitch.vue';
 import TransitionFade from './TransitionFade.vue';
 
 /** Project settings files whose changes can alter the project permissions. */
@@ -252,16 +253,15 @@ onUnmounted(() => {
           class="px-3 py-2 border-b border-surface-200 dark:border-surface-700"
           data-testid="sandbox-section"
         >
-          <label class="flex items-center justify-between gap-2 cursor-pointer">
+          <div class="flex items-center justify-between gap-2">
             <span class="text-sm font-medium text-surface-800 dark:text-surface-200">Sandbox shell commands</span>
-            <input
-              type="checkbox"
-              class="shrink-0"
+            <ToggleSwitch
+              :model-value="sandboxed"
+              label="Sandbox shell commands"
               data-testid="sandbox-toggle"
-              :checked="sandboxed"
-              @change="setSandboxed(($event.target as HTMLInputElement).checked)"
-            >
-          </label>
+              @update:model-value="setSandboxed"
+            />
+          </div>
           <p
             :class="['text-xs mt-1', sandboxed ? 'text-surface-500 dark:text-surface-400' : 'text-red-600 dark:text-red-400']"
             data-testid="sandbox-summary"
