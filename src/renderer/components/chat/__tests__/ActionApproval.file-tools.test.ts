@@ -6,7 +6,7 @@
  * to the project's list, where it can be seen and taken out.
  */
 
-import { flushPromises, mount } from '@vue/test-utils';
+import { DOMWrapper, flushPromises, mount } from '@vue/test-utils';
 import { createPinia, setActivePinia } from 'pinia';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
@@ -72,9 +72,10 @@ async function openOptions(): Promise<ReturnType<typeof mount>> {
   return wrapper;
 }
 
-const options = (card: ReturnType<typeof mount>) => card.findAll('[data-testid="action-option"]');
-const pick = async (card: ReturnType<typeof mount>, label: string) => {
-  await options(card).find((o) => o.text() === label)!.trigger('click');
+/** The menu's items: over the window, out of the card (teleported to the page's body). */
+const options = () => new DOMWrapper(document.body).findAll('[role="menuitem"]');
+const pick = async (label: string) => {
+  await options().find((o) => o.text() === label)!.trigger('click');
   await flushPromises();
 };
 
@@ -82,7 +83,7 @@ describe("a file write's card", () => {
   it('switches the discussion to editing without asking, in the open, then allows this write once', async () => {
     const card = await openOptions();
 
-    await pick(card, EDIT);
+    await pick(EDIT);
 
     expect(useConversationsStore().settingsOf('conv-1').editWithoutAsking).toBe(true);
     expect(api.setEditWithoutAsking).toHaveBeenCalledWith('conv-1', true);
@@ -91,15 +92,15 @@ describe("a file write's card", () => {
 
   it('does not offer editing without asking where the discussion does already', async () => {
     await useConversationsStore().setCurrentSettings({ editWithoutAsking: true });
-    const card = await openOptions();
+    await openOptions();
 
-    expect(options(card).map((o) => o.text())).toEqual([FOLDER_HERE, FOLDER_PROJECT]);
+    expect(options().map((o) => o.text())).toEqual([FOLDER_HERE, FOLDER_PROJECT]);
   });
 
   it("adds the folder for this discussion as the option it is", async () => {
     const card = await openOptions();
 
-    await pick(card, FOLDER_HERE);
+    await pick(FOLDER_HERE);
 
     expect(card.emitted('approve')).toEqual([['act-1', true, 'session', 'folder']]);
     expect(api.set).not.toHaveBeenCalled();
@@ -108,7 +109,7 @@ describe("a file write's card", () => {
   it("puts the folder in the project's list, keeping what it holds, and gives it to this discussion now", async () => {
     const card = await openOptions();
 
-    await pick(card, FOLDER_PROJECT);
+    await pick(FOLDER_PROJECT);
 
     expect(api.set).toHaveBeenCalledWith({
       projectSandboxes: { [PROJECT]: { allowedDomains: ['a.example'], allowWrite: ['/srv/data', '/tmp'] } },

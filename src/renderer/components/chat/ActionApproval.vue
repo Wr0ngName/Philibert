@@ -1,8 +1,8 @@
 <script setup lang="ts">
 /**
- * An approval card: what Claude wants to do, and three answers — Allow (this
- * once), Deny, and "More options": each a sentence saying exactly what it
- * allows and how far (PermissionScopeOption.label, written in the main
+ * An approval card: what Claude wants to do, and its answers — Allow (this
+ * once), Deny, and the other ways to allow, in a menu from Allow's arrow:
+ * each a sentence saying exactly what it allows and how far (PermissionScopeOption.label, written in the main
  * process from what the option grants). A broad option asks to be confirmed
  * where it reaches discussions not sandboxed, saying what is at risk.
  *
@@ -22,6 +22,7 @@ import { useConversationsStore } from '../../stores/conversations';
 import { useSettingsStore } from '../../stores/settings';
 import { logger } from '../../utils/logger';
 import Button from '../shared/Button.vue';
+import ContextMenu, { type ContextMenuItem } from '../shared/ContextMenu.vue';
 import Icon from '../shared/Icon.vue';
 import Modal from '../shared/Modal.vue';
 
@@ -53,8 +54,22 @@ const moreOptions = computed((): PermissionScopeOption[] => {
   return (props.action.permissionInfo?.scopeOptions ?? []).filter((o) => !(o.variant === 'edit-mode' && editing));
 });
 
-/** Whether "More options" is open. */
-const showMore = ref(false);
+/**
+ * The menu of the other ways to allow, opened from Allow's arrow: where it
+ * stands (above the buttons, over the window — the card's own box is too
+ * short to hold it), or null while closed.
+ */
+const optionsMenu = ref<{ x: number; y: number } | null>(null);
+const allowGroupRef = ref<HTMLElement | null>(null);
+
+function toggleOptionsMenu(): void {
+  const rect = allowGroupRef.value?.getBoundingClientRect();
+  optionsMenu.value = optionsMenu.value || !rect ? null : { x: rect.left, y: rect.top };
+}
+
+/** Each option, as the menu lists it: one sentence saying what it allows, and how far. */
+const optionItems = computed((): ContextMenuItem[] =>
+  moreOptions.value.map((option) => ({ label: option.label, onSelect: () => choose(option) })));
 
 /**
  * What a broad grant lets through, for its second click: every host
@@ -156,6 +171,11 @@ async function choose(option: PermissionScopeOption): Promise<void> {
 /** Enter allows once, Escape denies — while the card has the focus. */
 function handleKeydown(event: KeyboardEvent) {
   if (!cardRef.value?.contains(document.activeElement) && document.activeElement !== cardRef.value) return;
+  // The options menu or the confirming dialog has the keys while open (the
+  // menu closing on Escape has handled it first), and a focused button its
+  // own Enter: Deny focused is not Allow.
+  if (event.defaultPrevented || optionsMenu.value || confirming.value) return;
+  if (document.activeElement instanceof HTMLButtonElement) return;
   if (event.key === 'Enter' && !event.shiftKey) {
     event.preventDefault();
     allowOnce();
@@ -489,50 +509,47 @@ const showInputDescription = computed((): boolean => {
       >
         Deny
       </Button>
-      <Button
-        v-if="moreOptions.length > 0"
-        variant="ghost"
-        size="sm"
-        :aria-expanded="showMore"
-        data-testid="action-more"
-        @click="showMore = !showMore"
+      <!-- Allow this once; its arrow opens the other ways to allow -->
+      <div
+        ref="allowGroupRef"
+        class="inline-flex"
       >
-        More options
-        <Icon
-          :name="showMore ? 'chevron-up' : 'chevron-down'"
-          size="xs"
-          class="ml-1"
-        />
-      </Button>
-      <Button
-        variant="success"
-        size="sm"
-        data-testid="action-allow"
-        @click="allowOnce"
-      >
-        Allow
-      </Button>
-    </div>
-    <!-- Each option: one sentence saying what it allows, and how far -->
-    <div
-      v-if="showMore && moreOptions.length > 0"
-      class="mt-2 space-y-1"
-      data-testid="action-options"
-    >
-      <template
-        v-for="option in moreOptions"
-        :key="`${option.scope}:${option.variant ?? ''}`"
-      >
-        <button
-          type="button"
-          class="w-full text-left text-sm px-3 py-2 rounded-lg border border-surface-200 dark:border-surface-700 hover:bg-surface-100 dark:hover:bg-surface-700 text-surface-800 dark:text-surface-200"
-          data-testid="action-option"
-          @click="choose(option)"
+        <Button
+          variant="success"
+          size="sm"
+          :class="moreOptions.length > 0 ? 'rounded-r-none!' : ''"
+          data-testid="action-allow"
+          @click="allowOnce"
         >
-          {{ option.label }}
-        </button>
-      </template>
+          Allow
+        </Button>
+        <Button
+          v-if="moreOptions.length > 0"
+          variant="success"
+          size="sm"
+          class="rounded-l-none! px-2! border-l border-green-700/60"
+          aria-label="Other ways to allow"
+          aria-haspopup="menu"
+          :aria-expanded="optionsMenu !== null"
+          data-testid="action-more"
+          @click="toggleOptionsMenu"
+        >
+          <Icon
+            name="chevron-down"
+            size="xs"
+          />
+        </Button>
+      </div>
     </div>
+    <ContextMenu
+      :open="optionsMenu !== null"
+      :x="optionsMenu?.x ?? 0"
+      :y="optionsMenu?.y ?? 0"
+      :items="optionItems"
+      above
+      wrap
+      @close="optionsMenu = null"
+    />
     <!-- A broad option, waiting for a second click: in a dialog of its own,
          over the window, not squeezed into the card -->
     <Modal

@@ -31,9 +31,14 @@ interface Props {
    * a menu raised from a button whose caret points up.
    */
   above?: boolean;
+  /**
+   * Items too long for the window wrap, instead of running off it: each
+   * stays on one line wherever it fits — for labels that are sentences.
+   */
+  wrap?: boolean;
 }
 
-const props = withDefaults(defineProps<Props>(), { above: false });
+const props = withDefaults(defineProps<Props>(), { above: false, wrap: false });
 
 const emit = defineEmits<{
   (e: 'close'): void;
@@ -126,6 +131,7 @@ async function handleItemClick(item: ContextMenuItem): Promise<void> {
       v-if="open"
       ref="menuRef"
       class="fixed z-[100] min-w-[160px] py-1 rounded-md shadow-lg border border-surface-200 dark:border-surface-700 bg-white dark:bg-surface-800"
+      :class="{ 'w-max max-w-[calc(100vw-1rem)]': wrap }"
       :style="{ left: `${clamped.x}px`, top: `${clamped.y}px` }"
       role="menu"
     >
@@ -138,7 +144,8 @@ async function handleItemClick(item: ContextMenuItem): Promise<void> {
           // Block, each on its own line: as inline-blocks (a button's own
           // display) they were added up side by side in the menu's natural
           // width, so a five-item menu opened 690 px wide.
-          'block w-full text-left px-3 py-1.5 text-sm transition-colors whitespace-nowrap',
+          'block w-full text-left px-3 py-1.5 text-sm transition-colors',
+          wrap ? 'whitespace-normal' : 'whitespace-nowrap',
           item.disabled
             ? 'text-surface-400 dark:text-surface-500 cursor-not-allowed'
             : 'text-surface-700 dark:text-surface-200 hover:bg-surface-100 dark:hover:bg-surface-700',

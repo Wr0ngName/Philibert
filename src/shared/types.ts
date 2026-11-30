@@ -560,7 +560,7 @@ export interface PermissionScopeOption {
 
 /** The options an ask offers besides allowing it once (claude/PermissionManager). */
 export interface PermissionSuggestionInfo {
-  /** Narrower first; each one line of the card's "More options". */
+  /** Narrower first; each one item of the menu from the card's Allow arrow. */
   scopeOptions: PermissionScopeOption[];
 }
 

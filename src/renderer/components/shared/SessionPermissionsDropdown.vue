@@ -509,7 +509,7 @@ onUnmounted(() => {
           </svg>
           <p>Nothing allowed beyond asking</p>
           <p class="text-xs mt-1">
-            What you allow from an approval card's "More options" is listed here
+            What you allow from an approval card's other ways to allow (Allow's arrow) is listed here
           </p>
         </div>
 

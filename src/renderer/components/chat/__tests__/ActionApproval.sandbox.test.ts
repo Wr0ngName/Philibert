@@ -66,8 +66,8 @@ function mountCard(pending: PendingAction) {
   return wrapper;
 }
 
-/** The confirming dialog: over the window, out of the card (teleported to the page's body). */
-function dialog(): DOMWrapper<HTMLElement> {
+/** What opens over the window, out of the card (teleported to the page's body): the options menu, the confirming dialog. */
+function overWindow(): DOMWrapper<HTMLElement> {
   return new DOMWrapper(document.body);
 }
 
@@ -83,10 +83,10 @@ function button(card: ReturnType<typeof mount> | DOMWrapper<HTMLElement>, label:
   return found;
 }
 
-/** One of the card's options, "More options" opened for it. */
+/** One of the card's other ways to allow, its menu opened from Allow's arrow for it. */
 async function option(card: ReturnType<typeof mount>, label: string) {
-  if (!card.find('[data-testid="action-options"]').exists()) await card.get('[data-testid="action-more"]').trigger('click');
-  return button(card, label);
+  if (!overWindow().find('[role="menu"]').exists()) await card.get('[data-testid="action-more"]').trigger('click');
+  return button(overWindow(), label);
 }
 
 describe('a shell command card', () => {
@@ -127,9 +127,9 @@ describe('a shell command card', () => {
 
     await (await option(card, SESSION_BASH)).trigger('click');
     expect(card.emitted('approve')).toBeUndefined();
-    expect(dialog().get('[data-testid="broad-grant-confirm"]').text()).toContain('anywhere on this computer');
+    expect(overWindow().get('[data-testid="broad-grant-confirm"]').text()).toContain('anywhere on this computer');
 
-    await dialog().get('[data-testid="broad-grant-confirm-yes"]').trigger('click');
+    await overWindow().get('[data-testid="broad-grant-confirm-yes"]').trigger('click');
     expect(card.emitted('approve')).toEqual([['act-1', true, 'session', undefined]]);
   });
 
@@ -144,13 +144,13 @@ describe('a shell command card', () => {
     await (await option(card, PROJECT_BASH)).trigger('click');
     await flushPromises();
 
-    expect(dialog().find('[data-testid="broad-grant-confirm"]').exists()).toBe(false);
+    expect(overWindow().find('[data-testid="broad-grant-confirm"]').exists()).toBe(false);
     expect(card.emitted('approve')).toEqual([['act-1', true, 'project', undefined]]);
   });
 
   describe('saved from inside the sandbox, reaching discussions that run unsandboxed', () => {
     const GLOBAL: PermissionScopeOption = { scope: 'global', label: 'Allow any Bash command in every project' };
-    const confirmText = () => dialog().get('[data-testid="broad-grant-confirm"]').text();
+    const confirmText = () => overWindow().get('[data-testid="broad-grant-confirm"]').text();
 
     it("asks first for the project, counting its other discussions that are not sandboxed — one saved without a choice taking the app's", async () => {
       sandboxChoices.mockResolvedValue([
@@ -170,7 +170,7 @@ describe('a shell command card', () => {
         'Claude will run any Bash command without asking in every discussion of this project. 1 of them is not sandboxed: there, a command can change or delete any of your files, anywhere on this computer.',
       );
 
-      await dialog().get('[data-testid="broad-grant-confirm-yes"]').trigger('click');
+      await overWindow().get('[data-testid="broad-grant-confirm-yes"]').trigger('click');
       expect(card.emitted('approve')).toEqual([['act-1', true, 'project', undefined]]);
     });
 
@@ -219,7 +219,7 @@ describe('a shell command card', () => {
       await flushPromises();
 
       expect(card.emitted('approve')).toBeUndefined();
-      expect(dialog().find('[data-testid="broad-grant-confirm"]').exists()).toBe(true);
+      expect(overWindow().find('[data-testid="broad-grant-confirm"]').exists()).toBe(true);
     });
 
     it('asks too when which run unsandboxed cannot be read', async () => {
@@ -239,12 +239,12 @@ describe('a shell command card', () => {
 
     await (await option(card, PROJECT_BASH)).trigger('click');
     expect(card.emitted('approve')).toBeUndefined();
-    expect(dialog().get('[data-testid="broad-grant-confirm"]').text()).toContain(
+    expect(overWindow().get('[data-testid="broad-grant-confirm"]').text()).toContain(
       'Claude will run any Bash command in every discussion of this project without asking. This discussion is not sandboxed: a command can change or delete any of your files, anywhere on this computer.',
     );
 
-    await button(dialog(), 'Cancel').trigger('click');
-    expect(dialog().find('[data-testid="broad-grant-confirm"]').exists()).toBe(false);
+    await button(overWindow(), 'Cancel').trigger('click');
+    expect(overWindow().find('[data-testid="broad-grant-confirm"]').exists()).toBe(false);
     expect(card.emitted('approve')).toBeUndefined();
   });
 
@@ -314,13 +314,13 @@ describe('a network ask from a sandboxed command', () => {
 
     await (await option(card, ALL_SESSION)).trigger('click');
     expect(card.emitted('approve')).toBeUndefined();
-    expect(dialog().get('[data-testid="broad-grant-confirm"]').text()).toContain('any site on the internet');
+    expect(overWindow().get('[data-testid="broad-grant-confirm"]').text()).toContain('any site on the internet');
     // In a dialog over the window, not in the card's own scrolling box.
     expect(card.find('[data-testid="broad-grant-confirm"]').exists()).toBe(false);
 
-    await dialog().get('[data-testid="broad-grant-confirm-yes"]').trigger('click');
+    await overWindow().get('[data-testid="broad-grant-confirm-yes"]').trigger('click');
     expect(card.emitted('approve')).toEqual([['act-1', true, 'session', 'all-network']]);
-    expect(dialog().find('[data-testid="broad-grant-confirm"]').exists()).toBe(false);
+    expect(overWindow().find('[data-testid="broad-grant-confirm"]').exists()).toBe(false);
   });
 
   it('says allowing every host for the project is saved for its other discussions', async () => {
@@ -328,7 +328,7 @@ describe('a network ask from a sandboxed command', () => {
 
     await (await option(card, ALL_PROJECT)).trigger('click');
 
-    expect(dialog().get('[data-testid="broad-grant-confirm"]').text()).toContain('every discussion of this project');
+    expect(overWindow().get('[data-testid="broad-grant-confirm"]').text()).toContain('every discussion of this project');
     expect(card.emitted('approve')).toBeUndefined();
   });
 

@@ -47,8 +47,9 @@ afterEach(() => {
   document.body.innerHTML = '';
 });
 
+/** The card's buttons, by their text or else their accessible name. */
 function buttons(card: ReturnType<typeof mount>): string[] {
-  return card.findAll('button').map((b) => b.text().trim()).filter(Boolean);
+  return card.findAll('button').map((b) => b.text().trim() || b.attributes('aria-label') || '').filter(Boolean);
 }
 
 describe('a once-only ask', () => {
@@ -69,11 +70,33 @@ describe('a once-only ask', () => {
     expect(card.emitted('approve')).toEqual([['act-1', false]]);
   });
 
-  it('offers its options on an ordinary ask, under "More options"', async () => {
+  it("offers its options on an ordinary ask, in a menu from Allow's arrow, over the window", async () => {
     const card = mountCard(action());
 
-    expect(buttons(card)).toEqual(['Deny', 'More options', 'Allow']);
+    expect(buttons(card)).toEqual(['Deny', 'Allow', 'Other ways to allow']);
     await card.get('[data-testid="action-more"]').trigger('click');
-    expect(card.findAll('[data-testid="action-option"]').map((b) => b.text())).toEqual(['Allow Monitor in this discussion']);
+    const items = [...document.body.querySelectorAll('[role="menu"] [role="menuitem"]')];
+    expect(items.map((b) => b.textContent!.trim())).toEqual(['Allow Monitor in this discussion']);
+    expect(card.element.contains(items[0]!)).toBe(false);
+  });
+
+  it('leaves a focused button its own Enter: Deny focused denies, and allows nothing', async () => {
+    const card = mountCard(action());
+    const deny = card.get('[data-testid="action-deny"]').element as HTMLButtonElement;
+    deny.focus();
+
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter' }));
+    expect(card.emitted('approve')).toBeUndefined();
+  });
+
+  it('closes its menu with Escape, without denying', async () => {
+    const card = mountCard(action());
+    await card.get('[data-testid="action-more"]').trigger('click');
+    (card.element as HTMLElement).focus();
+
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', cancelable: true }));
+    await card.vm.$nextTick();
+    expect(card.emitted('reject')).toBeUndefined();
+    expect(document.body.querySelector('[role="menu"]')).toBeNull();
   });
 });
