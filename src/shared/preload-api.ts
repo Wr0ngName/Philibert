@@ -263,6 +263,8 @@ export interface ElectronAPI {
     ) => Promise<ProjectPermissionEntry[]>;
     /** Tool execution completed (approved and SDK proceeded) */
     onToolExecuted: (callback: (conversationId: string, actionId: string) => void) => () => void;
+    /** A network ask expired, no command being left waiting on it: its card goes. */
+    onActionExpired: (callback: (conversationId: string, actionId: string) => void) => () => void;
     /** Tool use captured from assistant message (all tools, including auto-approved) */
     onToolCapture: (callback: (conversationId: string, capture: ToolCaptureData) => void) => () => void;
     /** Tool result written to disk (output file path) */

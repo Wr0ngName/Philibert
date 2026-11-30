@@ -2133,7 +2133,7 @@ export const useChatStore = defineStore('chat', () => {
   function updateToolUseStatus(
     conversationId: string,
     actionId: string,
-    status: 'pending' | 'approved' | 'rejected' | 'executed' | 'failed',
+    status: ToolUseInfo['status'],
   ): void {
     const sink = messageSink(conversationId);
     if (!sink) return;

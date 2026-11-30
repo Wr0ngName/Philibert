@@ -142,6 +142,8 @@ const statusDisplay = computed(() => {
       return { label: 'Completed', colorClass: 'text-green-500' };
     case 'rejected':
       return { label: 'Rejected', colorClass: 'text-red-500' };
+    case 'expired':
+      return { label: 'Not allowed: not answered in time', colorClass: 'text-yellow-500' };
     case 'failed':
       return { label: 'Failed', colorClass: 'text-red-500' };
     default:

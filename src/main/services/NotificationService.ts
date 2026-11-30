@@ -20,6 +20,8 @@ import type ConfigService from './ConfigService';
 export class NotificationService {
   private configService: ConfigService;
   private getMainWindow: () => BrowserWindow | null;
+  /** The notifications of network asks still open, by action: withdrawn once answered or expired. */
+  private readonly networkRequests = new Map<string, Notification>();
 
   constructor(configService: ConfigService, getMainWindow: () => BrowserWindow | null) {
     this.configService = configService;
@@ -39,6 +41,27 @@ export class NotificationService {
       `${toolName}: ${description}`,
       conversationId
     );
+  }
+
+  /**
+   * A sandboxed command waiting to reach a host. It waits only as long as
+   * its own timeout, which nobody can tell beforehand (RunningCommands): the
+   * notification says time is short, and goes once the ask is answered or
+   * has expired (closeNetworkRequest).
+   */
+  async showNetworkRequest(conversationId: string, actionId: string, host: string): Promise<void> {
+    const notification = await this.showNotification(
+      'Answer soon: network access',
+      `A running command is waiting to reach ${host}, and may give up on its own at any moment.`,
+      conversationId,
+    );
+    if (notification) this.networkRequests.set(actionId, notification);
+  }
+
+  /** Withdraw a network ask's notification: answered, or expired. */
+  closeNetworkRequest(actionId: string): void {
+    this.networkRequests.get(actionId)?.close();
+    this.networkRequests.delete(actionId);
   }
 
   /**
@@ -136,10 +159,10 @@ export class NotificationService {
   /**
    * Show a native OS notification and handle click to focus window
    */
-  private async showNotification(title: string, body: string, conversationId: string): Promise<void> {
+  private async showNotification(title: string, body: string, conversationId: string): Promise<Notification | null> {
     try {
       if (!(await this.shouldShowNotification())) {
-        return;
+        return null;
       }
 
       const notification = new Notification({
@@ -160,9 +183,11 @@ export class NotificationService {
       notification.show();
 
       logger.debug('Notification shown', { title, conversationId });
+      return notification;
     } catch (error) {
       // Never let notification errors break the main flow
       logger.warn('Failed to show notification', { title, error });
+      return null;
     }
   }
 }

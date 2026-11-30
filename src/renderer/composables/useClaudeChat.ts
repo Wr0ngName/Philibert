@@ -65,6 +65,7 @@ let cleanupSessionPermissions: (() => void) | null = null;
 let cleanupPermissionMode: (() => void) | null = null;
 let cleanupSessionSchedules: (() => void) | null = null;
 let cleanupToolExecuted: (() => void) | null = null;
+let cleanupActionExpired: (() => void) | null = null;
 let cleanupSystemNote: (() => void) | null = null;
 let cleanupToolCapture: (() => void) | null = null;
 let cleanupToolResult: (() => void) | null = null;
@@ -1113,6 +1114,15 @@ export function useClaudeChat() {
       chatStore.removePendingAction(conversationId, actionId);
     });
 
+    // A network ask no command waits on any more: answered "not allowed" by
+    // the main process, its row says so — not answered, not rejected — and
+    // its card goes (the discussion is told why by a system note).
+    cleanupActionExpired = window.electron.claude.onActionExpired((conversationId, actionId) => {
+      logger.info('Network ask expired', { conversationId, actionId });
+      chatStore.updateToolUseStatus(conversationId, actionId, 'expired');
+      chatStore.removePendingAction(conversationId, actionId);
+    });
+
     // Handle system notes (compaction, status changes) — rendered as separators
     cleanupSystemNote = window.electron.claude.onSystemNote((conversationId, note) => {
       logger.info('System note received', { conversationId, note });
@@ -1254,6 +1264,10 @@ export function useClaudeChat() {
     if (cleanupSessionPermissions) {
       cleanupSessionPermissions();
       cleanupSessionPermissions = null;
+    }
+    if (cleanupActionExpired) {
+      cleanupActionExpired();
+      cleanupActionExpired = null;
     }
     if (cleanupToolExecuted) {
       cleanupToolExecuted();

@@ -29,6 +29,8 @@ const DISPLAYS: Record<RowStatus, RowStatusDisplay> = {
   executed: { label: 'Done', colorClass: GREEN, mark: 'check' },
   completed: { label: 'Done', colorClass: GREEN, mark: 'check' },
   rejected: { label: 'Rejected', colorClass: RED, mark: 'error' },
+  // Nobody said no: it was not answered while it could still matter.
+  expired: { label: 'Not allowed', colorClass: YELLOW, mark: null },
   failed: { label: 'Failed', colorClass: RED, mark: 'error' },
   stopped: { label: 'Stopped', colorClass: YELLOW, mark: 'error' },
 };

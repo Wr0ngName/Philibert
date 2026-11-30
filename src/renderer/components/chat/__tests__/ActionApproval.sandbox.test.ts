@@ -301,6 +301,26 @@ describe('a network ask from a sandboxed command', () => {
     expect(card.get('[data-testid="network-host-banner"]').text()).toContain('example.com');
   });
 
+  it('says time is short, and how long it has waited, counting on', async () => {
+    vi.useFakeTimers({ now: 100_000 });
+    try {
+      const card = mountCard({ ...networkAction(), timestamp: 100_000 - 42_000 });
+      const deadline = () => card.get('[data-testid="network-host-deadline"]').text();
+
+      expect(deadline()).toBe('Answer soon: it may give up on its own at any moment. Waiting for 42 s.');
+      await vi.advanceTimersByTimeAsync(20_000);
+      expect(deadline()).toContain('Waiting for 1 min 2 s.');
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it('says nothing of time on an ask that is not a network one', () => {
+    const card = mountCard(bashAction({ sandboxed: true }));
+
+    expect(card.find('[data-testid="network-host-deadline"]').exists()).toBe(false);
+  });
+
   it('allows the host at one click', async () => {
     const card = mountCard(networkAction());
 

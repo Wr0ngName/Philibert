@@ -99,8 +99,12 @@ export interface ToolUseInfo {
   toolName: string;
   /** Short description (e.g., "Read file: /path/to/file.ts") */
   description: string;
-  /** Current status */
-  status: 'pending' | 'approved' | 'rejected' | 'executed' | 'failed';
+  /**
+   * Current status. `expired`: an ask nobody answered while the command
+   * behind it waited (a sandbox network ask, RunningCommands) — answered
+   * "not allowed" for the user, never rejected by them.
+   */
+  status: 'pending' | 'approved' | 'rejected' | 'expired' | 'executed' | 'failed';
   /** SDK tool_use block ID (toolu_xxx) — correlates with tool_result */
   toolUseBlockId?: string;
   /** Raw input parameters from the tool_use block */
@@ -2484,6 +2488,8 @@ export const IPC_CHANNELS = {
   CLAUDE_TOOL_RESULT: 'claude:tool-result',
   /** Tool execution completed (action was approved and SDK proceeded) */
   CLAUDE_TOOL_EXECUTED: 'claude:tool-executed',
+  /** A network ask expired: no command was left waiting on it (RunningCommands). Its card goes. */
+  CLAUDE_ACTION_EXPIRED: 'claude:action-expired',
   /** Channel mode status update (bridge health, session running) */
   CLAUDE_CHANNEL_STATUS: 'claude:channel-status',
   /** Claude wants to ask the user a multiple-choice question (AskUserQuestion tool) */

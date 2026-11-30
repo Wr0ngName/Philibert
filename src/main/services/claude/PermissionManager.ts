@@ -1110,6 +1110,26 @@ export class PermissionManager {
   }
 
   /**
+   * Answer the network asks still pending once no command is left that could
+   * be waiting on them (RunningCommands): not allowed, so that the next
+   * connection to the host asks again, anew — left pending, Claude Code would
+   * hold it on this ask. Returns them, for the card and its notification to
+   * be taken away and the user told.
+   */
+  expireNetworkAsks(): { actionId: string; host: string }[] {
+    const expired: { actionId: string; host: string }[] = [];
+    for (const [actionId, pending] of this.pendingPermissions) {
+      if (pending.toolName !== SANDBOX_NETWORK_TOOL) continue;
+      this.pendingPermissions.delete(actionId);
+      pending.cleanupAbortHandler?.();
+      pending.resolve({ behavior: 'deny', message: 'Not answered while a command was waiting for it.' });
+      expired.push({ actionId, host: String(pending.input.host) });
+    }
+    if (expired.length > 0) logger.info('Network asks expired: no command left waiting', { expired });
+    return expired;
+  }
+
+  /**
    * Clear all pending permissions (e.g., on abort)
    */
   clearPendingPermissions(): void {

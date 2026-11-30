@@ -185,14 +185,29 @@ function handleKeydown(event: KeyboardEvent) {
   }
 }
 
+/**
+ * How long a network ask has been waiting, shown on its card: the command
+ * behind it gives up after its own timeout, which nobody can tell
+ * beforehand. The card goes once no command is left waiting (the main
+ * process's RunningCommands).
+ */
+const now = ref(Date.now());
+let ticking: ReturnType<typeof setInterval> | undefined;
+const waitedFor = computed((): string => {
+  const seconds = Math.max(0, Math.floor((now.value - props.action.timestamp) / 1000));
+  return seconds < 60 ? `${seconds} s` : `${Math.floor(seconds / 60)} min ${seconds % 60} s`;
+});
+
 onMounted(() => {
   document.addEventListener('keydown', handleKeydown);
   // Focus the card when it appears for keyboard accessibility
   cardRef.value?.focus();
+  if (props.action.networkHost) ticking = setInterval(() => { now.value = Date.now(); }, 1000);
 });
 
 onUnmounted(() => {
   document.removeEventListener('keydown', handleKeydown);
+  clearInterval(ticking);
 });
 
 const isFileAction = computed(() =>
@@ -370,7 +385,13 @@ const showInputDescription = computed((): boolean => {
       class="rounded-lg p-2.5 mb-2 text-xs border bg-amber-50 dark:bg-amber-900/20 border-amber-200 dark:border-amber-800 text-amber-800 dark:text-amber-300"
       data-testid="network-host-banner"
     >
-      A sandboxed command wants to connect to <span class="font-mono">{{ action.networkHost }}</span>.
+      <div>A running command wants to connect to <span class="font-mono">{{ action.networkHost }}</span>.</div>
+      <div
+        class="mt-1 font-semibold"
+        data-testid="network-host-deadline"
+      >
+        Answer soon: it may give up on its own at any moment. Waiting for {{ waitedFor }}.
+      </div>
     </div>
 
     <!-- Permission context (why this was triggered) -->

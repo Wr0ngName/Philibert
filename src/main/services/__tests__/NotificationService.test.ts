@@ -20,6 +20,7 @@ const { mockNotificationInstance, MockNotificationClass, mockIsSupported } = vi.
   const instance = {
     on: vi.fn(),
     show: vi.fn(),
+    close: vi.fn(),
   };
 
   return {
@@ -136,6 +137,37 @@ describe('NotificationService', () => {
       await flushPromises();
 
       expect(mockNotificationInstance.show).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('a network ask', () => {
+    it('says time is short: the command waiting may give up at any moment', async () => {
+      await service.showNetworkRequest('conv-1', 'act-1', 'pypi.org');
+
+      expect(MockNotificationClass).toHaveBeenCalledWith({
+        title: 'Answer soon: network access',
+        body: 'A running command is waiting to reach pypi.org, and may give up on its own at any moment.',
+      });
+      expect(mockNotificationInstance.show).toHaveBeenCalled();
+    });
+
+    it('is withdrawn once answered or expired, and only its own', async () => {
+      await service.showNetworkRequest('conv-1', 'act-1', 'pypi.org');
+
+      service.closeNetworkRequest('act-other');
+      expect(mockNotificationInstance.close).not.toHaveBeenCalled();
+      service.closeNetworkRequest('act-1');
+      expect(mockNotificationInstance.close).toHaveBeenCalledTimes(1);
+      service.closeNetworkRequest('act-1');
+      expect(mockNotificationInstance.close).toHaveBeenCalledTimes(1);
+    });
+
+    it('has nothing to withdraw when none was shown, the window being focused', async () => {
+      mockWindow.isFocused.mockReturnValue(true);
+      await service.showNetworkRequest('conv-1', 'act-1', 'pypi.org');
+
+      service.closeNetworkRequest('act-1');
+      expect(mockNotificationInstance.close).not.toHaveBeenCalled();
     });
   });
 

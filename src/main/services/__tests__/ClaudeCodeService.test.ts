@@ -52,6 +52,8 @@ const { mockQuery, mockGetSubagentMessages, mockSend, mockSafeStorage, mockDialo
     mockStoreData: storeData,
     mockNotificationService: {
       showPermissionRequest: vi.fn(),
+      showNetworkRequest: vi.fn(),
+      closeNetworkRequest: vi.fn(),
       showTurnEnded: vi.fn(),
       showTaskEnded: vi.fn(),
       showError: vi.fn(),
@@ -4166,6 +4168,150 @@ describe('ClaudeCodeService', () => {
         ]);
         release();
         await sent;
+      });
+
+      describe('a network ask, once no command is left waiting on it', () => {
+        /** A session whose messages the test hands it, one by one. */
+        function fedSession() {
+          const queue: Record<string, unknown>[] = [];
+          let wake: (() => void) | null = null;
+          let ended = false;
+          const iterator = {
+            [Symbol.asyncIterator]: async function* (): AsyncGenerator<Record<string, unknown>> {
+              yield { type: 'system', subtype: 'init', session_id: 'session-a', slash_commands: [] };
+              for (;;) {
+                while (queue.length > 0) yield queue.shift()!;
+                if (ended) return;
+                await new Promise<void>((resolve) => { wake = resolve; });
+              }
+            },
+            interrupt: vi.fn(), supportedCommands: vi.fn().mockResolvedValue([]), supportedModels: vi.fn().mockResolvedValue([]),
+            setModel: vi.fn().mockResolvedValue(undefined), applyFlagSettings: vi.fn().mockResolvedValue(undefined),
+            setMaxThinkingTokens: vi.fn().mockResolvedValue(undefined), setPermissionMode: vi.fn().mockResolvedValue(undefined), close: vi.fn(),
+          };
+          const captured: { canUseTool?: (...args: unknown[]) => Promise<unknown> } = {};
+          mockQuery.mockImplementation(({ options }) => { captured.canUseTool = options.canUseTool; return iterator; });
+          const feed = async (...messages: Record<string, unknown>[]) => {
+            queue.push(...messages);
+            wake?.();
+            await tick();
+          };
+          const end = async () => { await feed({ type: 'result', subtype: 'success' }); ended = true; wake?.(); };
+          return { feed, end, captured };
+        }
+
+        const command = (id: string, cmd = 'pip download falconpy') =>
+          ({ type: 'assistant', parent_tool_use_id: null, message: { content: [{ type: 'tool_use', id, name: 'Bash', input: { command: cmd } }] } });
+        const result = (id: string) =>
+          ({ type: 'user', parent_tool_use_id: null, message: { content: [{ type: 'tool_result', tool_use_id: id, content: 'ProxyError: timed out' }] } });
+        const liveTasks = (count: number) => ({
+          type: 'system', subtype: 'background_tasks_changed',
+          tasks: Array.from({ length: count }, (_, i) => ({ task_id: `b${i}`, task_type: 'local_bash', description: 'download' })),
+        });
+        const expired = () => mockSend.mock.calls.filter((call) => call[0] === IPC_CHANNELS.CLAUDE_ACTION_EXPIRED).map((call) => call[2]);
+        const notes = () => mockSend.mock.calls.filter((call) => call[0] === IPC_CHANNELS.CLAUDE_SYSTEM_NOTE).map((call) => call[2]);
+
+        async function asking() {
+          const session = fedSession();
+          const sent = service.sendMessage(TEST_CONV_ID, 'Hello', '/home/user', undefined, undefined, SANDBOXED);
+          await tick();
+          await session.feed(command('toolu_pip'));
+          const asked = session.captured.canUseTool!('SandboxNetworkAccess', { host: 'pypi.org' }, { signal: signal() });
+          await tick();
+          const [action] = toolUses();
+          return { ...session, sent, asked, action };
+        }
+
+        it('says time is short in its notification', async () => {
+          const { end, sent, action } = await asking();
+
+          expect(mockNotificationService.showNetworkRequest).toHaveBeenCalledWith(TEST_CONV_ID, action.id, 'pypi.org');
+          expect(mockNotificationService.showPermissionRequest).not.toHaveBeenCalled();
+          await end();
+          await sent;
+        });
+
+        it('is answered not allowed when the command that asked ends, its card and notification taken away, and the discussion told', async () => {
+          const { feed, end, sent, asked, action } = await asking();
+
+          await feed(result('toolu_pip'));
+
+          expect(await asked).toEqual({ behavior: 'deny', message: 'Not answered while a command was waiting for it.' });
+          expect(expired()).toEqual([action.id]);
+          expect(mockNotificationService.closeNetworkRequest).toHaveBeenCalledWith(action.id);
+          expect(notes()).toEqual([
+            'Network access to pypi.org was not answered before the command that asked had finished, so it was not allowed. A command that tries again will ask again.',
+          ]);
+          await end();
+          await sent;
+        });
+
+        it('stays while another command still runs, and goes when that one ends too', async () => {
+          const { feed, end, sent, action } = await asking();
+          await feed(command('toolu_other', 'npm test'));
+
+          await feed(result('toolu_pip'));
+          expect(expired()).toEqual([]);
+
+          await feed(result('toolu_other'));
+          expect(expired()).toEqual([action.id]);
+          await end();
+          await sent;
+        });
+
+        it('stays while the command runs on in the background, and goes when its task ends', async () => {
+          const { feed, end, sent, action } = await asking();
+
+          // Its task is live before its call's result says it went to the background (measured).
+          await feed(liveTasks(1), result('toolu_pip'));
+          expect(expired()).toEqual([]);
+
+          await feed(liveTasks(0));
+          expect(expired()).toEqual([action.id]);
+          await end();
+          await sent;
+        });
+
+        it('goes when the session goes idle with no task running: a call left open was interrupted', async () => {
+          const { feed, end, sent, action } = await asking();
+
+          await feed({ type: 'system', subtype: 'session_state_changed', state: 'idle' });
+
+          expect(expired()).toEqual([action.id]);
+          await end();
+          await sent;
+        });
+
+        it('is not touched when answered in time, and its notification goes with the answer', async () => {
+          const { feed, end, sent, asked, action } = await asking();
+
+          await service.approveAction(TEST_CONV_ID, action.id);
+          expect(mockNotificationService.closeNetworkRequest).toHaveBeenCalledWith(action.id);
+          expect(await asked).toMatchObject({ behavior: 'allow' });
+
+          await feed(result('toolu_pip'));
+          expect(expired()).toEqual([]);
+          expect(notes()).toEqual([]);
+          await end();
+          await sent;
+        });
+
+        it('leaves an ask by another tool pending', async () => {
+          const { feed, end, sent, captured } = await asking();
+          const write = captured.canUseTool!('Write', { file_path: '/tmp/x', content: '' }, { signal: signal() });
+          await tick();
+          let settled = false;
+          void write.then(() => { settled = true; });
+
+          await feed(result('toolu_pip'));
+          await tick();
+
+          expect(settled).toBe(false);
+          expect(expired()).toHaveLength(1);
+          await service.rejectAction(TEST_CONV_ID, toolUses()[1].id);
+          await end();
+          await sent;
+        });
       });
 
       it('starts an unsandboxed session without the directories granted inside the sandbox', async () => {

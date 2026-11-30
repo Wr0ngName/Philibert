@@ -101,6 +101,7 @@ import {
   ErrorHandler,
   SessionPermissionCache,
 } from './claude';
+import { RunningCommands } from './claude/RunningCommands';
 import { resultEndsOurTurn, resolveResultError } from './claude/SDKMessageHandler';
 import type { HandledToolResult, ModelReportSource, ModelSubstitutionEvent, SubagentActivity } from './claude/SDKMessageHandler';
 import { SessionSchedules } from './claude/SessionSchedules';
@@ -486,6 +487,7 @@ export class ClaudeCodeService {
    * Routes to the correct conversation's permission manager
    */
   async handleActionResponse(conversationId: string, response: ActionResponse): Promise<void> {
+    this.notificationService.closeNetworkRequest(response.actionId);
     // Channel mode: delegate permission verdicts to ChannelService
     if (this.channelService && this.channelService.isConversationActive(conversationId)) {
       this.channelService.handlePermissionResponse(
@@ -1259,6 +1261,8 @@ export class ClaudeCodeService {
         sandboxed: () => settings.sandboxed,
       },
     );
+    // Its network asks expire once no command is left that could be waiting on them.
+    const runningCommands = new RunningCommands(() => this.expireNetworkAsks(conversationId, permissionManager));
 
     // Create session ready promise (resolves when we get session_id from init)
     let resolveSessionReady: (() => void) | null = null;
@@ -1287,6 +1291,7 @@ export class ClaudeCodeService {
         }
         this.liveBackgroundTasks.set(conversationId, tasks);
         this.send(IPC_CHANNELS.CLAUDE_BACKGROUND_TASKS_CHANGED, conversationId, tasks);
+        runningCommands.tasksLive(tasks.length);
       },
       onUsageUpdate: async (usage: SessionUsage) => {
         try {
@@ -1305,9 +1310,11 @@ export class ClaudeCodeService {
         this.emitSystemNote(conversationId, note);
       },
       onToolUseCapture: (capture: ToolCaptureData) => {
+        if (typeof capture.input.command === 'string') runningCommands.started(capture.toolUseBlockId);
         this.send(IPC_CHANNELS.CLAUDE_TOOL_CAPTURE, conversationId, capture);
       },
       onToolResult: (result: HandledToolResult) => {
+        runningCommands.ended(result.toolUseBlockId);
         if (result.cronJob) this.sessionSchedules.noteCreated(conversationId, result.cronJob);
         const outputFile = writeToolResultFile(conversationId, result.toolUseBlockId, result.content);
         logger.info('Tool result delivered', {
@@ -1381,6 +1388,7 @@ export class ClaudeCodeService {
         this.trackDelivery(conversationId, uuid, state);
       },
       onSessionIdle: () => {
+        runningCommands.idle();
         this.endStrandedTurn(conversationId, 'session reported idle');
       },
       onPermissionMode: (mode: string) => {
@@ -2285,6 +2293,7 @@ export class ClaudeCodeService {
     chosenScope?: import('../../shared/types').PermissionScope,
     chosenVariant?: import('../../shared/types').PermissionOptionVariant,
   ): Promise<void> {
+    this.notificationService.closeNetworkRequest(actionId);
     // Channel mode: route to channel service (PTY-based permission handling)
     if (this.channelService && this.channelService.isConversationActive(conversationId)) {
       this.channelService.handlePermissionResponse(conversationId, actionId, 'allow');
@@ -2314,6 +2323,7 @@ export class ClaudeCodeService {
    * Reject a pending action (called from IPC handler)
    */
   async rejectAction(conversationId: string, actionId: string, message?: string): Promise<void> {
+    this.notificationService.closeNetworkRequest(actionId);
     // Channel mode: route to channel service (PTY-based permission handling)
     if (this.channelService && this.channelService.isConversationActive(conversationId)) {
       this.channelService.handlePermissionResponse(conversationId, actionId, 'deny');
@@ -2586,7 +2596,25 @@ export class ClaudeCodeService {
    */
   private emitToolUse(conversationId: string, action: PendingAction): void {
     this.send(IPC_CHANNELS.CLAUDE_TOOL_USE, conversationId, action);
-    this.notificationService.showPermissionRequest(conversationId, action.toolName, action.description);
+    if (action.networkHost) void this.notificationService.showNetworkRequest(conversationId, action.id, action.networkHost);
+    else this.notificationService.showPermissionRequest(conversationId, action.toolName, action.description);
+  }
+
+  /**
+   * No command is left that could be waiting on the session's network asks
+   * (RunningCommands): each is answered "not allowed", its card and
+   * notification go, and the discussion says so — the next connection to the
+   * host asks again.
+   */
+  private expireNetworkAsks(conversationId: string, permissionManager: PermissionManager): void {
+    for (const { actionId, host } of permissionManager.expireNetworkAsks()) {
+      this.notificationService.closeNetworkRequest(actionId);
+      this.send(IPC_CHANNELS.CLAUDE_ACTION_EXPIRED, conversationId, actionId);
+      this.emitSystemNote(
+        conversationId,
+        `Network access to ${host} was not answered before the command that asked had finished, so it was not allowed. A command that tries again will ask again.`,
+      );
+    }
   }
 
   /**
