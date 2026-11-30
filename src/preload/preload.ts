@@ -6,7 +6,7 @@ import { contextBridge, ipcRenderer } from 'electron';
 
 import type { ElectronAPI } from '../shared/preload-api';
 import type { SystemPromptChoice } from '../shared/system-prompt';
-import { IPC_CHANNELS, ActionResponse, type AskUserQuestionResponse, type DiscussionSettings, type McpServerInput, type MessageImage, type ProjectPermissionEntry, type PromptDeliveryState, type RendererLogEntry, type SessionPermissionEntry, type SessionSchedule, type ToolCaptureData, type ToolResultData, type UsageLimitStop, type UsageWarning } from '../shared/types';
+import { IPC_CHANNELS, ActionResponse, type AllowedToolStatus, type AskUserQuestionResponse, type DiscussionSettings, type McpServerInput, type MessageImage, type ProjectPermissionEntry, type PromptDeliveryState, type RendererLogEntry, type SessionPermissionEntry, type SessionSchedule, type ToolCaptureData, type ToolResultData, type UsageLimitStop, type UsageWarning } from '../shared/types';
 
 // Create the API object that will be exposed to the renderer
 const electronAPI: ElectronAPI = {
@@ -320,14 +320,15 @@ const electronAPI: ElectronAPI = {
     getToolGrants: (workingDirectory: string | null) =>
       ipcRenderer.invoke(IPC_CHANNELS.CLAUDE_GET_CHANGE_GRANTS, workingDirectory),
 
-    onToolExecuted: (callback) => {
+    onToolAllowed: (callback) => {
       const handler = (
         _event: Electron.IpcRendererEvent,
         conversationId: string,
-        actionId: string
-      ) => callback(conversationId, actionId);
-      ipcRenderer.on(IPC_CHANNELS.CLAUDE_TOOL_EXECUTED, handler);
-      return () => ipcRenderer.removeListener(IPC_CHANNELS.CLAUDE_TOOL_EXECUTED, handler);
+        actionId: string,
+        status: AllowedToolStatus,
+      ) => callback(conversationId, actionId, status);
+      ipcRenderer.on(IPC_CHANNELS.CLAUDE_TOOL_ALLOWED, handler);
+      return () => ipcRenderer.removeListener(IPC_CHANNELS.CLAUDE_TOOL_ALLOWED, handler);
     },
 
     onActionExpired: (callback) => {

@@ -77,6 +77,7 @@ import {
   SessionPermissionEntry,
   MessageImage,
   ImageMediaType,
+  type AllowedToolStatus,
   type ChatMessage,
   type DiscussionSettings,
   type PromptDeliveryState,
@@ -1457,7 +1458,7 @@ export class ClaudeCodeService {
       (action: PendingAction) => this.emitToolUse(conversationId, action),
       this.sessionPermissionCache,
       conversationId,
-      (actionId: string) => this.emitToolExecuted(conversationId, actionId),
+      (actionId: string) => this.emitToolAllowed(conversationId, actionId, 'approved'),
       (text: string) => this.pushAskUserQuestionFollowUp(conversationId, text),
       {
         sync: () => this.syncSessionGrants(conversationId),
@@ -2504,7 +2505,8 @@ export class ClaudeCodeService {
     // Channel mode: route to channel service (PTY-based permission handling)
     if (this.channelService && this.channelService.isConversationActive(conversationId)) {
       this.channelService.handlePermissionResponse(conversationId, actionId, 'allow');
-      this.emitToolExecuted(conversationId, actionId);
+      // No result reaches the window in channel mode: allowed is as far as it goes.
+      this.emitToolAllowed(conversationId, actionId, 'executed');
       return;
     }
 
@@ -2519,8 +2521,9 @@ export class ClaudeCodeService {
         chosenScope,
         ...(chosenVariant ? { chosenVariant } : {}),
       });
-      // Notify renderer that the tool is now executing (spinner → check)
-      this.emitToolExecuted(conversationId, actionId);
+      // Allowed, not done: the command may run for minutes, and its result
+      // (CLAUDE_TOOL_RESULT) is what ends the call.
+      this.emitToolAllowed(conversationId, actionId, 'approved');
     } else {
       logger.warn('Cannot approve action - no active session for conversation', { conversationId, actionId });
     }
@@ -2982,11 +2985,9 @@ export class ClaudeCodeService {
     this.send(IPC_CHANNELS.CLAUDE_TASK_NOTIFICATION, conversationId, notification);
   }
 
-  /**
-   * Emit tool executed event to the renderer so inline indicators update
-   */
-  private emitToolExecuted(conversationId: string, actionId: string): void {
-    this.send(IPC_CHANNELS.CLAUDE_TOOL_EXECUTED, conversationId, actionId);
+  /** An ask allowed: its card goes, its call takes `status` (IPC_CHANNELS.CLAUDE_TOOL_ALLOWED). */
+  private emitToolAllowed(conversationId: string, actionId: string, status: AllowedToolStatus): void {
+    this.send(IPC_CHANNELS.CLAUDE_TOOL_ALLOWED, conversationId, actionId, status);
   }
 
   /**

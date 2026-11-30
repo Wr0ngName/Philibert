@@ -83,7 +83,13 @@ const toolIcon = computed((): IconName => {
  */
 const task = computed(() => chatStore.taskForToolCall(props.toolUse, props.timestamp));
 
-const status = computed(() => rowStatusDisplay(task.value?.status ?? props.toolUse.status));
+/**
+ * A foreground command the CLI has made a task (a few seconds in): the call
+ * runs as long as it does, so the row says it is running.
+ */
+const runningCommand = computed(() => (task.value ? null : chatStore.runningTaskOfCall(props.toolUse)));
+
+const status = computed(() => rowStatusDisplay(task.value?.status ?? runningCommand.value?.status ?? props.toolUse.status));
 
 /** What the task reported when it ended, as a task's own row shows it. */
 const summary = computed(() =>

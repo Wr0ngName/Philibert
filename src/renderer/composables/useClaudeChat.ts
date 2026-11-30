@@ -67,7 +67,7 @@ let cleanupSystemPromptRecorded: (() => void) | null = null;
 let cleanupSessionPermissions: (() => void) | null = null;
 let cleanupPermissionMode: (() => void) | null = null;
 let cleanupSessionSchedules: (() => void) | null = null;
-let cleanupToolExecuted: (() => void) | null = null;
+let cleanupToolAllowed: (() => void) | null = null;
 let cleanupActionExpired: (() => void) | null = null;
 let cleanupPermissionsPending: (() => void) | null = null;
 let cleanupSystemNote: (() => void) | null = null;
@@ -1110,11 +1110,11 @@ export function useClaudeChat() {
       conversationsStore.noteReportedMode(conversationId, mode);
     });
 
-    // Handle tool execution completed - update inline tool use indicator and dismiss
-    // any lingering ActionApproval (e.g. auto-resolved by "allow for this session")
-    cleanupToolExecuted = window.electron.claude.onToolExecuted((conversationId, actionId) => {
-      logger.debug('Tool executed', { conversationId, actionId });
-      chatStore.updateToolUseStatus(conversationId, actionId, 'executed');
+    // An ask allowed — here, or by a permission granted meanwhile: its card
+    // goes, and its call reads allowed until its result ends it.
+    cleanupToolAllowed = window.electron.claude.onToolAllowed((conversationId, actionId, status) => {
+      logger.debug('Tool allowed', { conversationId, actionId, status });
+      chatStore.updateToolUseStatus(conversationId, actionId, status);
       chatStore.removePendingAction(conversationId, actionId);
     });
 
@@ -1286,9 +1286,9 @@ export function useClaudeChat() {
       cleanupPermissionsPending();
       cleanupPermissionsPending = null;
     }
-    if (cleanupToolExecuted) {
-      cleanupToolExecuted();
-      cleanupToolExecuted = null;
+    if (cleanupToolAllowed) {
+      cleanupToolAllowed();
+      cleanupToolAllowed = null;
     }
     if (cleanupSystemNote) {
       cleanupSystemNote();

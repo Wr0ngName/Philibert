@@ -146,9 +146,10 @@ interface PendingQuestion {
 type ToolUseEmitter = (action: PendingAction) => void;
 
 /**
- * Callback for notifying the renderer that a tool execution started (auto-approved)
+ * Callback for telling the renderer an ask was allowed by a permission
+ * granted meanwhile: its card goes, its call goes on running.
  */
-type ToolExecutedEmitter = (actionId: string) => void;
+type ToolAllowedEmitter = (actionId: string) => void;
 
 /**
  * Callback for pushing a follow-up `[User answered AskUserQuestion]:` SDKUserMessage
@@ -194,7 +195,7 @@ export class PermissionManager {
   /** Tool uses whose ask the CLI said only a person may approve, not yet asked. */
   private manualApprovalToolUses = new Set<string>();
   private emitToolUse: ToolUseEmitter;
-  private emitToolExecuted?: ToolExecutedEmitter;
+  private emitToolAllowed?: ToolAllowedEmitter;
   private emitQuestionFollowUp?: AskUserQuestionFollowUpEmitter;
 
   constructor(
@@ -202,13 +203,13 @@ export class PermissionManager {
     emitToolUse: ToolUseEmitter,
     private sessionPermissionCache?: SessionPermissionCache,
     private conversationId?: string,
-    emitToolExecuted?: ToolExecutedEmitter,
+    emitToolAllowed?: ToolAllowedEmitter,
     emitQuestionFollowUp?: AskUserQuestionFollowUpEmitter,
     private sessionGrants?: SessionGrantHooks,
   ) {
     this.configService = configService;
     this.emitToolUse = emitToolUse;
-    this.emitToolExecuted = emitToolExecuted;
+    this.emitToolAllowed = emitToolAllowed;
     this.emitQuestionFollowUp = emitQuestionFollowUp;
   }
 
@@ -1173,7 +1174,7 @@ export class PermissionManager {
         behavior: 'allow',
         updatedInput: pending.input,
       });
-      this.emitToolExecuted?.(pending.actionId);
+      this.emitToolAllowed?.(pending.actionId);
     }
   }
 

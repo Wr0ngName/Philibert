@@ -4086,6 +4086,26 @@ describe('ClaudeCodeService', () => {
         await sent;
       });
 
+      // Reported: "any task shows Done instantly when still running" — the
+      // call was said executed the moment it was allowed.
+      it('says an allowed call is allowed, not done: its result ends it', async () => {
+        const { release, captured } = heldSession();
+        const sent = service.sendMessage(TEST_CONV_ID, 'Hello', '/home/user', undefined, undefined, SANDBOXED);
+        await tick();
+
+        const asked = captured.canUseTool!('Bash', { command: 'sleep 45' }, { signal: signal() });
+        await new Promise((resolve) => setImmediate(resolve));
+        const [action] = toolUses();
+        mockSend.mockClear();
+
+        await service.approveAction(TEST_CONV_ID, action.id);
+        await asked;
+        expect(mockSend).toHaveBeenCalledWith(IPC_CHANNELS.CLAUDE_TOOL_ALLOWED, TEST_CONV_ID, action.id, 'approved');
+        expect(mockSend).not.toHaveBeenCalledWith(IPC_CHANNELS.CLAUDE_TOOL_ALLOWED, TEST_CONV_ID, action.id, 'executed');
+        release();
+        await sent;
+      });
+
       it('passes the request on, and says the command is unrestricted, in a discussion out of the sandbox', async () => {
         const { release, captured } = heldSession();
         const sent = service.sendMessage(TEST_CONV_ID, 'Hello', '/home/user', undefined, undefined, UNSANDBOXED);

@@ -258,8 +258,8 @@ describe('foreground tasks', () => {
       notify({ taskId: 'b-wait', status: 'running', description: 'Block until test log is complete', toolUseId: 'toolu_wait', taskType: 'command', backgrounded: false, startedByAgent: true });
       await settle(20);
 
-      // An agent's call reads executed once allowed, while its command runs on.
-      emitIpc('claude:tool-executed', conversationId, chat.messages.find((m) => m.toolUse?.toolUseBlockId === 'toolu_wait')!.toolUse!.actionId);
+      // Allowed, while its command runs on.
+      emitIpc('claude:tool-allowed', conversationId, chat.messages.find((m) => m.toolUse?.toolUseBlockId === 'toolu_wait')!.toolUse!.actionId, 'approved');
       await settle(20);
 
       await clickCall('Block until test log is complete');
@@ -275,6 +275,30 @@ describe('foreground tasks', () => {
       notify({ taskId: 'b-wait', status: 'stopped', toolUseId: 'toolu_wait' });
       await settle(20);
       expect(stopButton(dialog('Tool Details')!)).toBeUndefined();
+    });
+
+    // Reported: "any task shows Done instantly when still running". Main
+    // marked an allowed call executed the moment it was allowed; a command
+    // in the foreground then read Done for as long as it ran.
+    it('reads Running, not Done, while an allowed foreground command runs, and Done once its result is in', async () => {
+      const row = () => app.findAll('.tool-use-entry').find((r) => r.text().includes('sleep 45'))!.text();
+      call({ toolUseBlockId: 'toolu_sleep', toolName: 'Bash', input: { command: 'sleep 45' }, description: 'Run: sleep 45' });
+      await settle(20);
+      emitIpc('claude:tool-allowed', conversationId, chat.messages.find((m) => m.toolUse?.toolUseBlockId === 'toolu_sleep')!.toolUse!.actionId, 'approved');
+      await settle(20);
+      expect(row()).not.toContain('Done');
+
+      // The CLI makes it a task a few seconds in.
+      notify({ taskId: 'b-sleep', status: 'running', description: 'Run: sleep 45', toolUseId: 'toolu_sleep', taskType: 'command', backgrounded: false });
+      await settle(20);
+      expect(row()).toContain('Running');
+      expect(row()).not.toContain('Done');
+      expect(panelRows()).toEqual([]);
+
+      result('toolu_sleep', '');
+      notify({ taskId: 'b-sleep', status: 'completed', toolUseId: 'toolu_sleep' });
+      await settle(20);
+      expect(row()).toContain('Done');
     });
 
     it('offers no Stop before the CLI has made the command a task', async () => {

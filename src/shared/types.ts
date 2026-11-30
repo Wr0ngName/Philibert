@@ -356,6 +356,9 @@ export type ActionType = 'file-edit' | 'file-create' | 'file-delete' | 'bash-com
  */
 export type ActionStatus = 'pending' | 'approved' | 'rejected' | 'expired' | 'executed' | 'failed';
 
+/** A call's status once its ask is allowed: see IPC_CHANNELS.CLAUDE_TOOL_ALLOWED. */
+export type AllowedToolStatus = Extract<ToolUseInfo['status'], 'approved' | 'executed'>;
+
 /**
  * Details for editing an existing file
  */
@@ -2498,8 +2501,13 @@ export const IPC_CHANNELS = {
   CLAUDE_TOOL_CAPTURE: 'claude:tool-capture',
   /** Tool result written to disk (output file path) */
   CLAUDE_TOOL_RESULT: 'claude:tool-result',
-  /** Tool execution completed (action was approved and SDK proceeded) */
-  CLAUDE_TOOL_EXECUTED: 'claude:tool-executed',
+  /**
+   * An ask was allowed — by the user, or by a permission granted meanwhile —
+   * and its card goes. Its call's status comes with it: 'approved' where the
+   * call's result follows (CLAUDE_TOOL_RESULT ends it), 'executed' in channel
+   * mode, where none does.
+   */
+  CLAUDE_TOOL_ALLOWED: 'claude:tool-allowed',
   /** A network ask expired: no command was left waiting on it (RunningCommands). Its card goes. */
   CLAUDE_ACTION_EXPIRED: 'claude:action-expired',
   /** Channel mode status update (bridge health, session running) */

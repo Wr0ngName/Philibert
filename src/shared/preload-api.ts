@@ -6,6 +6,7 @@ import type { WindowsSandboxInstallResult, WindowsSandboxStatus } from './sandbo
 import type { ModelDownloadProgress } from './speech';
 import type { SystemPromptChoice } from './system-prompt';
 import type {
+  AllowedToolStatus,
   ChatMessage,
   MessageImage,
   ImageMediaType,
@@ -274,8 +275,8 @@ export interface ElectronAPI {
       kind: ProjectPermissionEntry['kind'],
       value: string,
     ) => Promise<ProjectPermissionEntry[]>;
-    /** Tool execution completed (approved and SDK proceeded) */
-    onToolExecuted: (callback: (conversationId: string, actionId: string) => void) => () => void;
+    /** An ask was allowed, with its call's status from then on: see IPC_CHANNELS.CLAUDE_TOOL_ALLOWED. */
+    onToolAllowed: (callback: (conversationId: string, actionId: string, status: AllowedToolStatus) => void) => () => void;
     /** A network ask expired, no command being left waiting on it: its card goes. */
     onActionExpired: (callback: (conversationId: string, actionId: string) => void) => () => void;
     /** Tool use captured from assistant message (all tools, including auto-approved) */
