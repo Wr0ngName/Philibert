@@ -135,10 +135,15 @@ function formatTime(ts: number): string {
 </script>
 
 <template>
+  <!-- Modeless and movable, as Claude's questions: the discussion behind it
+       stays readable while searching, and a result's message can be looked at
+       without closing it. -->
   <Modal
     :open="open"
     title="Search messages"
     resize-key="search"
+    modeless
+    movable
     @close="close"
   >
     <div class="flex flex-col gap-3 min-h-[300px]">
