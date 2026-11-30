@@ -239,12 +239,14 @@ function handleRenameKeydown(event: KeyboardEvent, id: string) {
         Discussions
       </h2>
       <div class="flex items-center gap-2">
-        <!-- Compact activity / resource-limit indicator (replaces the top-of-chat banner) -->
+        <!-- Compact activity / resource-limit indicator (replaces the top-of-chat banner).
+             Running discussions, in their own colour: the orange of a running
+             discussion's spinner in the list — blue is background tasks'. -->
         <span
           v-if="activityLevel !== 'none'"
-          class="flex items-center gap-1 text-xs px-1.5 py-0.5 rounded"
+          class="runs-indicator flex items-center gap-1 text-xs px-1.5 py-0.5 rounded"
           :class="{
-            'text-blue-600 dark:text-blue-300 bg-blue-50 dark:bg-blue-900/30': activityLevel === 'info',
+            'text-primary-700 dark:text-primary-300 bg-primary-50 dark:bg-primary-900/30': activityLevel === 'info',
             'text-yellow-700 dark:text-yellow-300 bg-yellow-50 dark:bg-yellow-900/30': activityLevel === 'warn',
             'text-red-700 dark:text-red-300 bg-red-50 dark:bg-red-900/30': activityLevel === 'error',
           }"
@@ -438,7 +440,7 @@ function handleRenameKeydown(event: KeyboardEvent, id: string) {
                   <!-- Tasks running in the background, no turn streaming:
                        work still going on there. Not on the open one,
                        whose tasks panel shows them, as for the spinner. -->
-                  <!-- The same chip as the list's activity one above. -->
+                  <!-- The list's activity chip's shape, in background tasks' blue. -->
                   <span
                     v-else-if="backgroundTaskCount(conversation.id) > 0 && currentConversationId !== conversation.id"
                     class="background-tasks-indicator shrink-0 flex items-center gap-1 text-xs px-1.5 py-0.5 rounded text-blue-600 dark:text-blue-300 bg-blue-50 dark:bg-blue-900/30"

@@ -322,6 +322,20 @@ describe('the discussions list', () => {
     });
   });
 
+  describe("the list's count of running discussions", () => {
+    it("is in a running discussion's colour, not background tasks' blue", async () => {
+      seedMany(3);
+      const wrapper = await open();
+      useChatStore().updateActiveQueries(2, 5, 1);
+      await settle();
+
+      const chip = wrapper.find('.runs-indicator');
+      expect(chip.text()).toBe('1/5');
+      expect(chip.classes()).toContain('text-primary-700');
+      expect(chip.classes().some((c) => c.includes('blue'))).toBe(false);
+    });
+  });
+
   describe('a discussion with tasks running in the background', () => {
     const indicator = (wrapper: ReturnType<typeof mount>, id: string) =>
       wrapper.find(`[data-conversation-id="${id}"] .background-tasks-indicator`);
