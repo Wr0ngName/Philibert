@@ -23,6 +23,7 @@ import { useSettingsStore } from '../../stores/settings';
 import { logger } from '../../utils/logger';
 import Button from '../shared/Button.vue';
 import Icon from '../shared/Icon.vue';
+import Modal from '../shared/Modal.vue';
 
 interface Props {
   /** The pending action requiring user approval */
@@ -530,33 +531,48 @@ const showInputDescription = computed((): boolean => {
         >
           {{ option.label }}
         </button>
-        <!-- A broad option, waiting for a second click -->
-        <div
-          v-if="confirming?.option === option"
-          class="rounded-lg p-2.5 text-xs border bg-red-50 dark:bg-red-900/20 border-red-200 dark:border-red-800 text-red-800 dark:text-red-300"
-          role="alert"
-          data-testid="broad-grant-confirm"
-        >
-          <div>{{ confirming.warning }}</div>
-          <div class="flex gap-2 justify-end mt-2">
-            <Button
-              variant="secondary"
-              size="sm"
-              @click="confirming = null"
-            >
-              Cancel
-            </Button>
-            <Button
-              variant="danger"
-              size="sm"
-              data-testid="broad-grant-confirm-yes"
-              @click="choose(confirming.option)"
-            >
-              Allow it
-            </Button>
-          </div>
-        </div>
       </template>
     </div>
+    <!-- A broad option, waiting for a second click: in a dialog of its own,
+         over the window, not squeezed into the card -->
+    <Modal
+      :open="confirming !== null"
+      title="Allow this?"
+      size="md"
+      @close="confirming = null"
+    >
+      <div
+        v-if="confirming"
+        class="space-y-3 text-sm"
+        role="alert"
+        data-testid="broad-grant-confirm"
+      >
+        <p class="font-medium text-surface-900 dark:text-surface-100">
+          {{ confirming.option.label }}
+        </p>
+        <p class="text-red-800 dark:text-red-300">
+          {{ confirming.warning }}
+        </p>
+      </div>
+      <template #footer>
+        <div class="flex gap-2 justify-end">
+          <Button
+            variant="secondary"
+            size="sm"
+            @click="confirming = null"
+          >
+            Cancel
+          </Button>
+          <Button
+            variant="danger"
+            size="sm"
+            data-testid="broad-grant-confirm-yes"
+            @click="confirming && choose(confirming.option)"
+          >
+            Allow it
+          </Button>
+        </div>
+      </template>
+    </Modal>
   </div>
 </template>
