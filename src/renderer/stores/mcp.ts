@@ -27,6 +27,7 @@ import type {
   ProjectTools,
 } from '@shared/types';
 
+import { userMessage } from '../utils/ipc-error';
 import { logger } from '../utils/logger';
 
 import { useConversationsStore } from './conversations';
@@ -34,15 +35,6 @@ import { useSettingsStore } from './settings';
 
 /** Which servers a list or form is about: the project's own, or the user-wide ones. */
 export type McpScope = 'project' | 'user';
-
-/**
- * A main-process error as the user should read it: its message is written
- * for them, but Electron prefixes it with "Error invoking remote method …".
- */
-function userMessage(err: unknown): string {
-  const raw = err instanceof Error ? err.message : String(err);
-  return raw.replace(/^Error invoking remote method '[^']*':\s*/, '').replace(/^(?:\w*Error):\s*/, '');
-}
 
 export const useMcpStore = defineStore('mcp', () => {
   const settingsStore = useSettingsStore();

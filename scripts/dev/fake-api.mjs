@@ -10,7 +10,9 @@
  * the Bash tool, in the foreground, then answer once its result is in — for
  * a look at a running command (`run: sleep 120`). `run <ms>: <command>`
  * gives the call that timeout, after which Claude Code moves the command to
- * the background (`run 3000: sleep 60`). `run!: <command>` asks for it to run outside
+ * the background (`run 3000: bash -c "sleep 60"`) — unless its first word is
+ * `sleep`, which Claude Code never moves there: it ends it at the timeout
+ * (exit code 143). `run!: <command>` asks for it to run outside
  * the shell sandbox (`dangerouslyDisableSandbox`), as the model can.
  * `write: <path>` has Claude write that file with the Write tool.
  *

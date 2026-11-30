@@ -111,6 +111,19 @@ describe('SessionPermissionsDropdown project permissions', () => {
     expect(wrapper.findAll('[data-testid="project-permission"]')).toHaveLength(1);
   });
 
+  it("says why a removal failed in the discussion's error toast, as Electron's prefix and the error's class are not for the user", async () => {
+    revokeProjectPermission.mockRejectedValue(new Error(
+      "Error invoking remote method 'claude:revoke-project-permission': ConfigurationError: Could not save settings.local.json.",
+    ));
+    const wrapper = await mountOpen();
+
+    await wrapper.find('[data-testid="revoke-project-permission"]').trigger('click');
+    await flushPromises();
+
+    expect(useChatStore().error).toBe('Could not remove the permission: Could not save settings.local.json.');
+    expect(wrapper.findAll('[data-testid="project-permission"]')).toHaveLength(2);
+  });
+
   it('re-reads when a project settings file changes, and only then', async () => {
     await mountOpen();
     getProjectPermissions.mockClear();

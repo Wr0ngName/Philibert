@@ -31,6 +31,7 @@ import { useSettingsStore } from '../../stores/settings';
 import { useUiStore } from '../../stores/ui';
 import { formatTime } from '../../utils/date';
 import { baseName } from '../../utils/path';
+import { userMessage } from '../../utils/ipc-error';
 import { logger } from '../../utils/logger';
 import { projectEntryItem, projectEntrySourceLabel } from '../../utils/project-permissions';
 import Button from './Button.vue';
@@ -261,8 +262,15 @@ async function revokePermission(permissionId: string): Promise<void> {
   try {
     await window.electron.claude.revokeSessionPermission(currentConvId, permissionId);
   } catch (err) {
+    revokeFailed(err);
     logger.error('Failed to revoke session permission', { error: err });
   }
+}
+
+/** A removal that failed, said in the discussion's error toast as any failure there is. */
+function revokeFailed(err: unknown): void {
+  const conversationId = conversationsStore.currentConversationId;
+  if (conversationId) chatStore.setError(conversationId, `Could not remove the permission: ${userMessage(err)}`);
 }
 
 /**
@@ -278,6 +286,7 @@ async function revokeProjectPermission(entry: ProjectPermissionEntry): Promise<v
       entry.value,
     );
   } catch (err) {
+    revokeFailed(err);
     logger.error('Failed to revoke project permission', { error: err });
   }
 }

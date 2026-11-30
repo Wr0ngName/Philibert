@@ -10,7 +10,7 @@ import * as path from 'node:path';
 import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 
 import { REAL_DISK_TEST_TIMEOUT_MS } from '../../services/__tests__/support/real-disk';
-import { appendToFile, isTemporaryFile, replaceFile, temporaryFileOf } from '../durable-file';
+import { appendToFile, isTemporaryFile, replaceFile, replaceFileSync, temporaryFileOf } from '../durable-file';
 
 vi.setConfig({ testTimeout: REAL_DISK_TEST_TIMEOUT_MS });
 
@@ -79,6 +79,37 @@ describe('replaceFile', () => {
 
     await expect(replaceFile(file, 'new')).rejects.toThrow('EBUSY');
     expect(fs.readFileSync(file, 'utf-8')).toBe('old');
+  });
+});
+
+describe('replaceFileSync', () => {
+  it('replaces the content and keeps the mode, leaving nothing beside it', () => {
+    fs.writeFileSync(file, 'old');
+    fs.chmodSync(file, 0o640);
+
+    replaceFileSync(file, 'new');
+
+    expect(fs.readFileSync(file, 'utf-8')).toBe('new');
+    expect(fs.statSync(file).mode & 0o777).toBe(0o640);
+    expect(fs.readdirSync(dir)).toEqual(['f.json']);
+  });
+
+  it('replaces a read-only file, which writing over it would be refused', () => {
+    fs.writeFileSync(file, 'old');
+    fs.chmodSync(file, 0o444);
+    expect(() => fs.writeFileSync(file, 'x')).toThrow(/EACCES/);
+
+    replaceFileSync(file, 'new');
+
+    expect(fs.readFileSync(file, 'utf-8')).toBe('new');
+    expect(fs.statSync(file).mode & 0o777).toBe(0o444);
+  });
+
+  it('creates a file that is not there', () => {
+    replaceFileSync(file, 'new');
+
+    expect(fs.readFileSync(file, 'utf-8')).toBe('new');
+    expect(fs.readdirSync(dir)).toEqual(['f.json']);
   });
 });
 

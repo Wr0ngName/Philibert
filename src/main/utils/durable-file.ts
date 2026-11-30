@@ -76,6 +76,56 @@ export async function replaceFileWith(
   }
 }
 
+/**
+ * `replaceFile`, for a caller that cannot wait: the same steps, and the same
+ * retries of a rename Windows refuses for a moment.
+ *
+ * The new file keeps the old one's mode, as Claude Code's own writer does.
+ * Being a new file renamed into place, it is written even over a read-only
+ * one — which Claude Code's sandbox leaves `.claude/settings.local.json` as
+ * on Linux (see `writeJsonFile`).
+ */
+export function replaceFileSync(file: string, content: string): void {
+  const temporary = temporaryFileOf(file);
+  const mode = modeOf(file);
+  try {
+    const descriptor = fs.openSync(temporary, 'w');
+    try {
+      fs.writeFileSync(descriptor, content, 'utf-8');
+      if (mode !== undefined) fs.fchmodSync(descriptor, mode);
+      fs.fsyncSync(descriptor);
+    } finally {
+      fs.closeSync(descriptor);
+    }
+  } catch (error) {
+    try { fs.unlinkSync(temporary); } catch { /* never written */ }
+    throw error;
+  }
+
+  for (let attempt = 1; ; attempt++) {
+    try {
+      fs.renameSync(temporary, file);
+      return;
+    } catch (error) {
+      const code = (error as NodeJS.ErrnoException).code;
+      if (!code || !BUSY_CODES.has(code) || attempt >= RENAME_ATTEMPTS) {
+        try { fs.unlinkSync(temporary); } catch { /* already gone */ }
+        throw error;
+      }
+      Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, RENAME_RETRY_DELAY_MS * attempt);
+    }
+  }
+}
+
+/** A file's permission bits, or undefined when it is not there. */
+function modeOf(file: string): number | undefined {
+  try {
+    return fs.statSync(file).mode & 0o7777;
+  } catch {
+    return undefined;
+  }
+}
+
 /** Add to the end of a file, creating it if needed, and flush it to disk. */
 export async function appendToFile(file: string, content: string): Promise<void> {
   const handle = await fs.promises.open(file, 'a');

@@ -13,6 +13,8 @@ import * as path from 'node:path';
 
 import { ConfigurationError, ERROR_CODES } from '../errors';
 
+import { replaceFileSync } from './durable-file';
+
 /** Absolute path of the project's `.claude/settings.local.json`. */
 export function getLocalSettingsPath(workingDirectory: string): string {
   return path.join(workingDirectory, '.claude', 'settings.local.json');
@@ -58,10 +60,20 @@ export function readJsonFile<T extends object>(filePath: string): T {
   }
 }
 
+/**
+ * Write a settings file whole, as a new file renamed into place.
+ *
+ * Not over the file itself: on Linux, Claude Code's sandbox (bubblewrap)
+ * mounts over `.claude/settings.local.json` while a command runs, and where
+ * the file was not there it leaves an empty read-only (0444) one behind.
+ * Claude Code then saves "allow in this project" into it and keeps that mode,
+ * so writing over the file is refused (EACCES) and the rule could never be
+ * removed. A rename needs only the folder to be writable.
+ */
 export function writeJsonFile(filePath: string, value: object): void {
   try {
     fs.mkdirSync(path.dirname(filePath), { recursive: true });
-    fs.writeFileSync(filePath, JSON.stringify(value, null, 2) + '\n', 'utf-8');
+    replaceFileSync(filePath, JSON.stringify(value, null, 2) + '\n');
   } catch (error) {
     throw new ConfigurationError(
       `Could not save ${path.basename(filePath)}.`,
