@@ -1894,6 +1894,13 @@ export const useConversationsStore = defineStore('conversations', () => {
           logger.warn('Failed to change the edit mode of the running session', { id, error: err });
         });
       }
+      // A sandbox switched reaches the running session now: it starts again
+      // as soon as nothing runs in it, the user asked if something does.
+      if (change.sandboxed !== undefined) {
+        await window.electron.claude.discussionSettingsChanged(id, { ...settingsOf(id) }).catch((err: unknown) => {
+          logger.warn('Failed to apply the sandbox to the running session', { id, error: err });
+        });
+      }
       // Saved now, not at the next turn: a restart keeps the choice.
       if (chatStore.messages.length > 0) {
         await saveCurrentConversation().catch((err) => {

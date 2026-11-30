@@ -3788,14 +3788,22 @@ describe('ClaudeCodeService', () => {
   // ===========================================================================
   describe('session grants in the running session', () => {
     /** A session held open after its init, as a persistent one is; its canUseTool captured. */
-    function heldSession() {
+    /**
+     * A session whose first turn runs until released. `staysOpen`: then idle,
+     * as a real session is between turns, until closed — not ended with its
+     * turn.
+     */
+    function heldSession({ staysOpen = false }: { staysOpen?: boolean } = {}) {
       let release!: () => void;
       const held = new Promise<void>((resolve) => { release = resolve; });
+      let shut!: () => void;
+      const closed = new Promise<void>((resolve) => { shut = resolve; });
       const iterator = {
         [Symbol.asyncIterator]: async function* (): AsyncGenerator<Record<string, unknown>> {
           yield { type: 'system', subtype: 'init', session_id: 'session-a', slash_commands: [] };
           await held;
           yield { type: 'result', subtype: 'success' };
+          if (staysOpen) await closed;
         },
         interrupt: vi.fn(),
         supportedCommands: vi.fn().mockResolvedValue([]),
@@ -3804,7 +3812,7 @@ describe('ClaudeCodeService', () => {
         applyFlagSettings: vi.fn().mockResolvedValue(undefined),
         setMaxThinkingTokens: vi.fn().mockResolvedValue(undefined),
         setPermissionMode: vi.fn().mockResolvedValue(undefined),
-        close: vi.fn(),
+        close: vi.fn(() => shut()),
       };
       const captured: { canUseTool?: (...args: unknown[]) => Promise<unknown>; options?: Record<string, unknown> } = {};
       mockQuery.mockImplementation(({ options }) => {
@@ -3879,8 +3887,10 @@ describe('ClaudeCodeService', () => {
       });
 
       it('starts the session again, resuming, once the listed folders change, and not before', async () => {
-        const first = heldSession();
+        const first = heldSession({ staysOpen: true });
         const sent = service.sendMessage(TEST_CONV_ID, 'Hello', '/home/user', undefined, undefined, UNSANDBOXED);
+        await tick();
+        first.release();
         await tick();
         const same = service.sendMessage(TEST_CONV_ID, 'Same folders', '/home/user', undefined, undefined, UNSANDBOXED);
         await tick();
@@ -3932,9 +3942,15 @@ describe('ClaudeCodeService', () => {
       });
 
       /** A sandboxed session running, then the next message sent with the settings given; the session that takes it. */
+      /**
+       * A first turn, over — nothing runs in its session that a new start
+       * would stop — then the next message, sent with `settings`.
+       */
       async function nextMessageWith(settings: DiscussionSettings) {
-        const first = heldSession();
+        const first = heldSession({ staysOpen: true });
         const sent = service.sendMessage(TEST_CONV_ID, 'Hello', '/home/user', undefined, undefined, SANDBOXED);
+        await tick();
+        first.release();
         await tick();
         const second = heldSession();
         const again = service.sendMessage(TEST_CONV_ID, 'Next', '/home/user', undefined, undefined, settings);
@@ -3991,8 +4007,10 @@ describe('ClaudeCodeService', () => {
       });
 
       it('starts it again too when the sites it may reach change', async () => {
-        const first = heldSession();
+        const first = heldSession({ staysOpen: true });
         const sent = service.sendMessage(TEST_CONV_ID, 'Hello', '/home/user', undefined, undefined, SANDBOXED);
+        await tick();
+        first.release();
         await tick();
 
         await configService.setConfig({ sandbox: { enabledByDefault: true, editWithoutAskingByDefault: false, allowedDomains: ['example.org'], allowWrite: [] } });
@@ -4033,8 +4051,10 @@ describe('ClaudeCodeService', () => {
       });
 
       it('starts a discussion again when its project\'s own folders change', async () => {
-        const first = heldSession();
+        const first = heldSession({ staysOpen: true });
         const sent = service.sendMessage(TEST_CONV_ID, 'Hello', '/home/user/a', undefined, undefined, SANDBOXED);
+        await tick();
+        first.release();
         await tick();
 
         await configService.setConfig({ projectSandboxes: { '/home/user/a': { allowedDomains: [], allowWrite: ['/srv/a-data'] } } });
@@ -4134,8 +4154,8 @@ describe('ClaudeCodeService', () => {
         await sent;
       });
 
-      it('saves every host for the project as the rule, given back for the CLI to write, and in force for the session at once', async () => {
-        const { iterator, release, captured } = heldSession();
+      it('saves every host for the project as the rule alone, given back for the CLI to write, and in force from a new start once the turn is over', async () => {
+        const { iterator, release, captured } = heldSession({ staysOpen: true });
         const sent = service.sendMessage(TEST_CONV_ID, 'Hello', '/home/user', undefined, undefined, SANDBOXED);
         await tick();
 
@@ -4147,9 +4167,15 @@ describe('ClaudeCodeService', () => {
         expect((await asked as { updatedPermissions?: unknown }).updatedPermissions).toEqual([
           { type: 'addRules', rules: [{ toolName: 'WebFetch', ruleContent: 'domain:*' }], behavior: 'allow', destination: 'localSettings' },
         ]);
-        // A project choice includes the session's, as every project choice does.
-        expect(iterator.applyFlagSettings).toHaveBeenLastCalledWith({ permissions: { allow: ['WebFetch(domain:*)'] } });
+        // One permission, the project's: no copy of it for the session.
+        expect(iterator.applyFlagSettings).not.toHaveBeenCalledWith({ permissions: { allow: ['WebFetch(domain:*)'] } });
+        expect(service.getSessionPermissions(TEST_CONV_ID)).toEqual([]);
+        // The running sandbox does not take a settings-file rule in (measured):
+        // the session starts again once its turn is over, and reads it.
+        expect(iterator.close).not.toHaveBeenCalled();
         release();
+        await tick();
+        expect(iterator.close).toHaveBeenCalled();
         await sent;
       });
 
@@ -4170,35 +4196,36 @@ describe('ClaudeCodeService', () => {
         await sent;
       });
 
+      /** A session whose messages the test hands it, one by one. */
+      function fedSession() {
+        const queue: Record<string, unknown>[] = [];
+        let wake: (() => void) | null = null;
+        let ended = false;
+        const iterator = {
+          [Symbol.asyncIterator]: async function* (): AsyncGenerator<Record<string, unknown>> {
+            yield { type: 'system', subtype: 'init', session_id: 'session-a', slash_commands: [] };
+            for (;;) {
+              while (queue.length > 0) yield queue.shift()!;
+              if (ended) return;
+              await new Promise<void>((resolve) => { wake = resolve; });
+            }
+          },
+          interrupt: vi.fn(), supportedCommands: vi.fn().mockResolvedValue([]), supportedModels: vi.fn().mockResolvedValue([]),
+          setModel: vi.fn().mockResolvedValue(undefined), applyFlagSettings: vi.fn().mockResolvedValue(undefined),
+          setMaxThinkingTokens: vi.fn().mockResolvedValue(undefined), setPermissionMode: vi.fn().mockResolvedValue(undefined), close: vi.fn(),
+        };
+        const captured: { canUseTool?: (...args: unknown[]) => Promise<unknown> } = {};
+        mockQuery.mockImplementation(({ options }) => { captured.canUseTool = options.canUseTool; return iterator; });
+        const feed = async (...messages: Record<string, unknown>[]) => {
+          queue.push(...messages);
+          wake?.();
+          await tick();
+        };
+        const end = async () => { await feed({ type: 'result', subtype: 'success' }); ended = true; wake?.(); };
+        return { feed, end, captured, iterator };
+      }
+
       describe('a network ask, once no command is left waiting on it', () => {
-        /** A session whose messages the test hands it, one by one. */
-        function fedSession() {
-          const queue: Record<string, unknown>[] = [];
-          let wake: (() => void) | null = null;
-          let ended = false;
-          const iterator = {
-            [Symbol.asyncIterator]: async function* (): AsyncGenerator<Record<string, unknown>> {
-              yield { type: 'system', subtype: 'init', session_id: 'session-a', slash_commands: [] };
-              for (;;) {
-                while (queue.length > 0) yield queue.shift()!;
-                if (ended) return;
-                await new Promise<void>((resolve) => { wake = resolve; });
-              }
-            },
-            interrupt: vi.fn(), supportedCommands: vi.fn().mockResolvedValue([]), supportedModels: vi.fn().mockResolvedValue([]),
-            setModel: vi.fn().mockResolvedValue(undefined), applyFlagSettings: vi.fn().mockResolvedValue(undefined),
-            setMaxThinkingTokens: vi.fn().mockResolvedValue(undefined), setPermissionMode: vi.fn().mockResolvedValue(undefined), close: vi.fn(),
-          };
-          const captured: { canUseTool?: (...args: unknown[]) => Promise<unknown> } = {};
-          mockQuery.mockImplementation(({ options }) => { captured.canUseTool = options.canUseTool; return iterator; });
-          const feed = async (...messages: Record<string, unknown>[]) => {
-            queue.push(...messages);
-            wake?.();
-            await tick();
-          };
-          const end = async () => { await feed({ type: 'result', subtype: 'success' }); ended = true; wake?.(); };
-          return { feed, end, captured };
-        }
 
         const command = (id: string, cmd = 'pip download falconpy') =>
           ({ type: 'assistant', parent_tool_use_id: null, message: { content: [{ type: 'tool_use', id, name: 'Bash', input: { command: cmd } }] } });
@@ -4314,15 +4341,197 @@ describe('ClaudeCodeService', () => {
         });
       });
 
+      describe('a permissions change only a new start of the session takes in', () => {
+        const NETWORK_GRANT = { id: 'net', kind: 'rule', toolName: 'WebFetch', ruleContent: 'domain:example.com', description: '', grantedAt: 1, sandboxed: true };
+        const liveTasks = (count: number) => ({
+          type: 'system', subtype: 'background_tasks_changed',
+          tasks: Array.from({ length: count }, (_, i) => ({ task_id: `b${i}`, task_type: 'local_bash', description: 'download' })),
+        });
+        const turnOver = { type: 'result', subtype: 'success' };
+        const pending = () => mockSend.mock.calls.filter((call) => call[0] === IPC_CHANNELS.CLAUDE_PERMISSIONS_PENDING).map((call) => call[2]);
+
+        /** A session with the network grant, its first turn over: idle, as between messages. */
+        async function idleWithNetworkGrant() {
+          await service.seedSessionPermissions(TEST_CONV_ID, [NETWORK_GRANT]);
+          const session = fedSession();
+          const sent = service.sendMessage(TEST_CONV_ID, 'Hello', '/home/user', undefined, undefined, SANDBOXED);
+          await tick();
+          await session.feed(turnOver);
+          return { ...session, sent };
+        }
+
+        beforeEach(() => {
+          mockDialog.showMessageBox.mockReset();
+        });
+
+        it('with nothing running, ends the session at once, unasked, and the window is told it is applied', async () => {
+          const { iterator, end, sent } = await idleWithNetworkGrant();
+
+          await service.revokeSessionPermission(TEST_CONV_ID, 'net');
+
+          expect(iterator.close).toHaveBeenCalled();
+          expect(mockDialog.showMessageBox).not.toHaveBeenCalled();
+          expect(pending()).toEqual([null]);
+          await end();
+          await sent;
+        });
+
+        it('with a background task running, asks — as quitting does — and, kept waiting, ends the session once the task has ended', async () => {
+          const { iterator, feed, end, sent } = await idleWithNetworkGrant();
+          await feed(liveTasks(1));
+          mockDialog.showMessageBox.mockResolvedValue({ response: 0 });
+
+          await service.revokeSessionPermission(TEST_CONV_ID, 'net');
+
+          expect(mockDialog.showMessageBox).toHaveBeenCalledTimes(1);
+          const asked = mockDialog.showMessageBox.mock.calls[0]![1] as { buttons: string[]; message: string; detail: string };
+          expect(asked.buttons).toEqual(['Apply when done', 'Stop and apply now']);
+          expect(asked.message).toBe('Apply the permission change now?');
+          expect(asked.detail).toContain('1 background task still running');
+          expect(asked.detail).toContain('the previous permissions stay in force');
+          expect(iterator.close).not.toHaveBeenCalled();
+          expect(pending()).toEqual(['1 background task still running']);
+
+          await feed(liveTasks(0));
+          expect(iterator.close).toHaveBeenCalled();
+          expect(pending().at(-1)).toBeNull();
+          await end();
+          await sent;
+        });
+
+        it('stops the task and applies the change at once when the user says so', async () => {
+          const { iterator, feed, end, sent } = await idleWithNetworkGrant();
+          await feed(liveTasks(1));
+          mockDialog.showMessageBox.mockResolvedValue({ response: 1 });
+
+          await service.revokeSessionPermission(TEST_CONV_ID, 'net');
+
+          expect(iterator.close).toHaveBeenCalled();
+          expect(pending().at(-1)).toBeNull();
+          await end();
+          await sent;
+        });
+
+        it('applies a change left waiting when the window says "Stop and apply now"', async () => {
+          const { iterator, feed, end, sent } = await idleWithNetworkGrant();
+          await feed(liveTasks(1));
+          mockDialog.showMessageBox.mockResolvedValue({ response: 0 });
+          await service.revokeSessionPermission(TEST_CONV_ID, 'net');
+          expect(iterator.close).not.toHaveBeenCalled();
+
+          service.applyPermissionsNow(TEST_CONV_ID);
+
+          expect(iterator.close).toHaveBeenCalled();
+          expect(pending().at(-1)).toBeNull();
+          await end();
+          await sent;
+        });
+
+        it('asks once, and sends a message into the session as it is while the change waits', async () => {
+          const { iterator, feed, end, sent } = await idleWithNetworkGrant();
+          await feed(liveTasks(1));
+          mockDialog.showMessageBox.mockResolvedValue({ response: 0 });
+          await service.revokeSessionPermission(TEST_CONV_ID, 'net');
+
+          const next = service.sendMessage(TEST_CONV_ID, 'Next', '/home/user', 'session-a', undefined, SANDBOXED);
+          await tick();
+
+          expect(mockDialog.showMessageBox).toHaveBeenCalledTimes(1);
+          expect(mockQuery).toHaveBeenCalledTimes(1);
+          expect(iterator.close).not.toHaveBeenCalled();
+          await end();
+          await Promise.all([sent, next]);
+        });
+
+        it('never stops a task for a host allowed once: unasked, it waits for the turn and the tasks to end', async () => {
+          const session = fedSession();
+          const sent = service.sendMessage(TEST_CONV_ID, 'Hello', '/home/user', undefined, undefined, SANDBOXED);
+          await tick();
+          const asked = session.captured.canUseTool!('SandboxNetworkAccess', { host: 'pypi.org' }, { signal: signal() });
+          await tick();
+          await session.feed(liveTasks(1));
+
+          await service.approveAction(TEST_CONV_ID, toolUses()[0].id);
+          await asked;
+          await session.feed(turnOver);
+
+          expect(mockDialog.showMessageBox).not.toHaveBeenCalled();
+          expect(session.iterator.close).not.toHaveBeenCalled();
+          expect(pending()).toContain('1 background task still running');
+
+          await session.feed(liveTasks(0));
+          expect(session.iterator.close).toHaveBeenCalled();
+          await session.end();
+          await sent;
+        });
+
+        it('waits unasked for a task to end when the allowed folders change in Settings', async () => {
+          const { iterator, feed, end, sent } = await idleWithNetworkGrant();
+          await feed(liveTasks(1));
+
+          await configService.setConfig({ sandbox: { enabledByDefault: true, editWithoutAskingByDefault: false, allowedDomains: [], allowWrite: ['/srv/new'] } });
+          await service.settingsChanged();
+
+          expect(mockDialog.showMessageBox).not.toHaveBeenCalled();
+          expect(pending()).toEqual(['1 background task still running']);
+          await feed(liveTasks(0));
+          expect(iterator.close).toHaveBeenCalled();
+          await end();
+          await sent;
+        });
+
+        it("starts the project's discussions again when a network permission is taken out of its settings file, and only for that", async () => {
+          const { iterator, end, sent } = await idleWithNetworkGrant();
+
+          await service.projectPermissionRevoked('/home/user', 'rule', 'Bash(npm test)');
+          await service.projectPermissionRevoked('/elsewhere', 'rule', 'WebFetch(domain:example.com)');
+          expect(iterator.close).not.toHaveBeenCalled();
+
+          await service.projectPermissionRevoked('/home/user', 'rule', 'WebFetch(domain:example.com)');
+          expect(iterator.close).toHaveBeenCalled();
+          await end();
+          await sent;
+        });
+
+        it('asks when the sandbox is switched while the turn runs', async () => {
+          const session = fedSession();
+          const sent = service.sendMessage(TEST_CONV_ID, 'Hello', '/home/user', undefined, undefined, SANDBOXED);
+          await tick();
+          mockDialog.showMessageBox.mockResolvedValue({ response: 0 });
+
+          await service.discussionSettingsChanged(TEST_CONV_ID, UNSANDBOXED);
+
+          expect(mockDialog.showMessageBox).toHaveBeenCalledTimes(1);
+          expect((mockDialog.showMessageBox.mock.calls[0]![1] as { detail: string }).detail).toContain('1 conversation still working');
+          await session.feed(turnOver);
+          expect(session.iterator.close).toHaveBeenCalled();
+          await session.end();
+          await sent;
+        });
+
+        it('takes nothing in for a sandbox switched back to what the session runs', async () => {
+          const { iterator, end, sent } = await idleWithNetworkGrant();
+
+          await service.discussionSettingsChanged(TEST_CONV_ID, SANDBOXED);
+
+          expect(iterator.close).not.toHaveBeenCalled();
+          expect(pending()).toEqual([]);
+          await end();
+          await sent;
+        });
+      });
+
       it('starts an unsandboxed session without the directories granted inside the sandbox', async () => {
         const grants = [
           { id: 'd', kind: 'directory', directory: '/home/user', description: '', grantedAt: 1, sandboxed: true },
         ];
         await service.seedSessionPermissions(TEST_CONV_ID, grants);
-        const out = heldSession();
+        const out = heldSession({ staysOpen: true });
         const sent = service.sendMessage(TEST_CONV_ID, 'Hello', '/home/user/project', undefined, undefined, UNSANDBOXED);
         await tick();
         expect(out.captured.options).not.toHaveProperty('additionalDirectories');
+        out.release();
+        await tick();
 
         // Back in the sandbox: started again, with them.
         const inside = heldSession();
@@ -4336,7 +4545,7 @@ describe('ClaudeCodeService', () => {
       });
 
       it('gives the CLI the shell rules granted inside the sandbox only while the discussion runs in it', async () => {
-        const first = heldSession();
+        const first = heldSession({ staysOpen: true });
         const sent = service.sendMessage(TEST_CONV_ID, 'Hello', '/home/user', undefined, undefined, SANDBOXED);
         await tick();
         const asked = first.captured.canUseTool!('Bash', { command: 'make' }, { signal: signal() });
@@ -4346,6 +4555,8 @@ describe('ClaudeCodeService', () => {
         await asked;
         expect(first.iterator.applyFlagSettings).toHaveBeenLastCalledWith({ permissions: { allow: ['Bash'] } });
         expect(service.getSessionPermissions(TEST_CONV_ID)).toMatchObject([{ kind: 'rule', toolName: 'Bash', sandboxed: true }]);
+        first.release();
+        await tick();
 
         const second = heldSession();
         const again = service.sendMessage(TEST_CONV_ID, 'Next', '/home/user', undefined, undefined, UNSANDBOXED);
@@ -4470,22 +4681,29 @@ describe('ClaudeCodeService', () => {
       });
     });
 
-    it('starts the session again, resuming it, before the next message after a directory is revoked', async () => {
-      const first = await start();
+    it('ends the session once its turn is over after a directory is revoked, and the next message resumes it without it', async () => {
+      const first = heldSession({ staysOpen: true });
+      const sent = service.sendMessage(TEST_CONV_ID, 'Hello', '/home/user');
+      await new Promise((resolve) => setTimeout(resolve, 20));
       await service.seedSessionPermissions(TEST_CONV_ID, [{ id: 'd', kind: 'directory', directory: '/home/other', description: '', grantedAt: 1 }]);
+      // The turn runs: not stopped unasked — the dialog's default keeps it.
       await service.revokeSessionPermission(TEST_CONV_ID, 'd');
-      expect(mockQuery).toHaveBeenCalledTimes(1);
+      expect(first.iterator.close).not.toHaveBeenCalled();
 
+      first.release();
+      await new Promise((resolve) => setTimeout(resolve, 20));
+      expect(first.iterator.close).toHaveBeenCalled();
+
+      // As the window sends it: with the discussion's session, to resume.
       const second = heldSession();
-      const next = service.sendMessage(TEST_CONV_ID, 'Again', '/home/user');
+      const next = service.sendMessage(TEST_CONV_ID, 'Again', '/home/user', 'session-a');
       await new Promise((resolve) => setTimeout(resolve, 20));
 
       expect(mockQuery).toHaveBeenCalledTimes(2);
       expect(second.captured.options?.resume).toBe('session-a');
       expect(second.captured.options).not.toHaveProperty('additionalDirectories');
-      first.release();
       second.release();
-      await Promise.all([first.sent, next]);
+      await Promise.all([sent, next]);
     });
 
     it('starts a session with the grants the discussion holds: directories, then rules before the first message', async () => {

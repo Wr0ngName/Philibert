@@ -42,6 +42,22 @@ import WindowsSandboxSetup from './WindowsSandboxSetup.vue';
 const PROJECT_SETTINGS_FILE = /[\\/]\.claude[\\/]settings(\.local)?\.json$/;
 
 const chatStore = useChatStore();
+
+/**
+ * A permissions change not applied to the discussion's session yet: what
+ * runs there that applying it would stop. The previous permissions stay in
+ * force until then (main: ClaudeCodeService.requestRestart).
+ */
+const pendingChange = computed((): string | null => chatStore.permissionsPending);
+
+/** "Stop and apply now": ends the session, what runs in it too; the next message resumes it. */
+async function applyNow(): Promise<void> {
+  const id = conversationsStore.currentConversationId;
+  if (!id) return;
+  await window.electron.claude.applyPermissionsNow(id).catch((err: unknown) => {
+    logger.error('Failed to apply the permissions change now', { error: err });
+  });
+}
 const conversationsStore = useConversationsStore();
 const settingsStore = useSettingsStore();
 const mcpStore = useMcpStore();
@@ -346,7 +362,7 @@ onUnmounted(() => {
     <button
       class="btn-icon relative"
       :class="[{ 'bg-surface-200 dark:bg-surface-700': isOpen }, SHIELD_TONE[shieldState]]"
-      :title="[SHIELD_TITLE[shieldState], hasPermissions
+      :title="[pendingChange ? 'Changes not applied yet' : '', SHIELD_TITLE[shieldState], hasPermissions
         ? `${permissionCount} permission${permissionCount !== 1 ? 's' : ''} in force`
         : 'No permissions in force'].filter(Boolean).join(' — ')"
       :data-state="shieldState"
@@ -366,6 +382,12 @@ onUnmounted(() => {
           d="M9 12l2 2 4-4m5.618-4.016A11.955 11.955 0 0112 2.944a11.955 11.955 0 01-8.618 3.04A12.02 12.02 0 003 9c0 5.591 3.824 10.29 9 11.622 5.176-1.332 9-6.03 9-11.622 0-1.042-.133-2.052-.382-3.016z"
         />
       </svg>
+      <!-- A change waiting to be applied to the session -->
+      <span
+        v-if="pendingChange"
+        class="absolute -bottom-0.5 -right-0.5 w-2.5 h-2.5 rounded-full bg-amber-500 ring-2 ring-white dark:ring-surface-800 animate-pulse"
+        data-testid="permissions-pending-dot"
+      />
       <!-- Badge showing count -->
       <span
         v-if="hasPermissions"
@@ -393,6 +415,28 @@ onUnmounted(() => {
           >
             {{ SHIELD_TITLE[shieldState] }}
           </p>
+        </div>
+
+        <!-- A change not applied yet: what it waits for, and applying it now -->
+        <div
+          v-if="pendingChange"
+          class="px-3 py-2 border-b border-amber-200 dark:border-amber-800 bg-amber-50 dark:bg-amber-900/20 text-xs text-amber-800 dark:text-amber-300"
+          role="status"
+          data-testid="permissions-pending"
+        >
+          <p>
+            Changes not applied yet: {{ pendingChange }}. Until it ends, the previous permissions stay in force.
+          </p>
+          <div class="flex justify-end mt-1.5">
+            <Button
+              variant="secondary"
+              size="sm"
+              data-testid="apply-permissions-now"
+              @click="applyNow"
+            >
+              Stop and apply now
+            </Button>
+          </div>
         </div>
 
         <!-- The discussion's sandbox -->

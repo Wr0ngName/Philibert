@@ -265,6 +265,16 @@ export function networkRuleContent(host: string): string {
   return `domain:${host}`;
 }
 
+/** Whether an allow rule is a network one: a WebFetch domain rule (networkRuleContent). */
+export function isNetworkRule(rule: { toolName: string; ruleContent?: string }): rule is { toolName: string; ruleContent: string } {
+  return rule.toolName === 'WebFetch' && (rule.ruleContent?.startsWith(networkRuleContent('')) ?? false);
+}
+
+/** A network rule as a settings file writes it: `WebFetch(domain:example.com)`. */
+export function isNetworkRuleText(value: string): boolean {
+  return value.startsWith(`WebFetch(${networkRuleContent('')}`);
+}
+
 /**
  * Every host, as the sandbox's allow list takes it (P20: `allowedDomains:
  * ['*']` let commands reach any host unasked).

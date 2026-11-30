@@ -69,6 +69,7 @@ let cleanupPermissionMode: (() => void) | null = null;
 let cleanupSessionSchedules: (() => void) | null = null;
 let cleanupToolExecuted: (() => void) | null = null;
 let cleanupActionExpired: (() => void) | null = null;
+let cleanupPermissionsPending: (() => void) | null = null;
 let cleanupSystemNote: (() => void) | null = null;
 let cleanupToolCapture: (() => void) | null = null;
 let cleanupToolResult: (() => void) | null = null;
@@ -1117,6 +1118,13 @@ export function useClaudeChat() {
       chatStore.removePendingAction(conversationId, actionId);
     });
 
+    // A permissions change waiting for what runs in a discussion to end, or
+    // applied: the shield says so.
+    cleanupPermissionsPending = window.electron.claude.onPermissionsPending((conversationId, waitingFor) => {
+      logger.info('Permissions change pending', { conversationId, waitingFor });
+      chatStore.setPermissionsPending(conversationId, waitingFor);
+    });
+
     // A network ask no command waits on any more: answered "not allowed" by
     // the main process, its row says so — not answered, not rejected. Its
     // card says "Timed out" a few seconds, for the user to see what just
@@ -1273,6 +1281,10 @@ export function useClaudeChat() {
     if (cleanupActionExpired) {
       cleanupActionExpired();
       cleanupActionExpired = null;
+    }
+    if (cleanupPermissionsPending) {
+      cleanupPermissionsPending();
+      cleanupPermissionsPending = null;
     }
     if (cleanupToolExecuted) {
       cleanupToolExecuted();

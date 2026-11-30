@@ -15,9 +15,28 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 import { comparablePath } from '../../../../shared/grant-label';
 import type { PendingAction, PermissionOptionVariant } from '../../../../shared/types';
-import { PermissionManager } from '../PermissionManager';
+import { networkRestartReason, PermissionManager } from '../PermissionManager';
 import { SessionPermissionCache } from '../SessionPermissionCache';
 import { observeCanUseToolRequests } from '../can-use-tool-requests';
+
+describe('when a network answer takes a new start of the session', () => {
+  const rule = (ruleContent: string, destination: 'session' | 'localSettings' | 'userSettings') =>
+    ({ type: 'addRules' as const, rules: [{ toolName: 'WebFetch', ruleContent }], behavior: 'allow' as const, destination });
+
+  it('after a host allowed once, which Claude Code would otherwise keep for the whole session', () => {
+    expect(networkRestartReason('pypi.org', [], undefined)).toBe('network access allowed once: pypi.org');
+  });
+
+  it('after any site saved for the project or everywhere, which the running sandbox does not read', () => {
+    expect(networkRestartReason('pypi.org', [rule('domain:*', 'localSettings')], 'project')).toBe('any site allowed for the project');
+    expect(networkRestartReason('pypi.org', [rule('domain:*', 'userSettings')], 'global')).toBe('any site allowed for the user');
+  });
+
+  it('never for what is in force already: a host saved, kept by Claude Code; any site for the session, a live rule', () => {
+    expect(networkRestartReason('pypi.org', [rule('domain:pypi.org', 'localSettings')], 'project')).toBeNull();
+    expect(networkRestartReason('pypi.org', [rule('domain:*', 'session')], 'session')).toBeNull();
+  });
+});
 
 describe('comparablePath', () => {
   it('reads a CLI rule path and the tool path it covers alike', () => {
@@ -1301,7 +1320,7 @@ describe('PermissionManager', () => {
         'conv-1',
         undefined,
         undefined,
-        { sync, sandboxed: () => options.sandboxed ?? false },
+        { sync, sandboxed: () => options.sandboxed ?? false, restartWhenIdle: vi.fn().mockResolvedValue(undefined) },
       );
       const result = pm.createCanUseToolCallback()(options.toolName ?? 'Bash', options.input ?? { command: 'ls' }, {
         signal: new AbortController().signal,

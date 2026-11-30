@@ -10,9 +10,14 @@ import ConfigService from '../services/ConfigService';
 import { validateObject, sendToRenderer, ensureService, formatErrorMessage } from '../utils/ipc-helpers';
 import logger from '../utils/logger';
 
+/**
+ * @param onChanged Told after each change: the running discussions whose
+ *   allowed folders or sites it changes start again (ClaudeCodeService.settingsChanged).
+ */
 export function setupConfigIPC(
   configService: ConfigService,
-  getMainWindow: () => BrowserWindow | null
+  getMainWindow: () => BrowserWindow | null,
+  onChanged: () => Promise<void> = async () => {},
 ): void {
   // Get full configuration
   ipcMain.handle(IPC_CHANNELS.CONFIG_GET, async () => {
@@ -47,6 +52,9 @@ export function setupConfigIPC(
 
       // Notify renderer of config change
       sendToRenderer(getMainWindow, IPC_CHANNELS.CONFIG_CHANGED, config);
+      await onChanged().catch((error: unknown) => {
+        logger.error('Failed to apply a settings change to the running discussions', { error });
+      });
     } catch (error) {
       logger.error('Failed to set config', { error, configKeys: config ? Object.keys(config) : [] });
       throw new ConfigurationError(formatErrorMessage('Failed to set configuration', error), ERROR_CODES.CONFIG_SAVE_FAILED, error);

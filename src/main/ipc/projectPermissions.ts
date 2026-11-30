@@ -13,7 +13,15 @@ import logger from '../utils/logger';
 
 const ENTRY_KINDS: ReadonlyArray<ProjectPermissionEntry['kind']> = ['rule', 'directory'];
 
-export function setupProjectPermissionsIPC(projectPermissionService: ProjectPermissionService): void {
+/**
+ * @param onRevoked Told of each entry removed, after it is: a network one
+ *   still allowed in a running discussion's Claude Code has it start again
+ *   (ClaudeCodeService.projectPermissionRevoked).
+ */
+export function setupProjectPermissionsIPC(
+  projectPermissionService: ProjectPermissionService,
+  onRevoked: (workingDirectory: string, kind: ProjectPermissionEntry['kind'], value: string) => void = () => {},
+): void {
   const requireProject = (workingDirectory: unknown): string => {
     validateString(workingDirectory, 'Working directory');
     validatePath(workingDirectory);
@@ -49,7 +57,10 @@ export function setupProjectPermissionsIPC(projectPermissionService: ProjectPerm
           throw new ValidationError(`Unknown permission kind: ${String(kind)}`, 'kind', ERROR_CODES.VALIDATION_TYPE_MISMATCH);
         }
         validateString(value, 'Permission');
-        return projectPermissionService.revoke(requireProject(workingDirectory), kind, value);
+        const project = requireProject(workingDirectory);
+        const entries = projectPermissionService.revoke(project, kind, value);
+        onRevoked(project, kind, value);
+        return entries;
       } catch (error) {
         logger.error('Failed to revoke project permission', { error, kind, value });
         throw toSettingsIpcError('Failed to revoke the project permission', error);

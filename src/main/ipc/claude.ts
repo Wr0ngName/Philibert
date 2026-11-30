@@ -527,6 +527,29 @@ export function setupClaudeIPC(claudeService: ClaudeCodeService): void {
     }
   });
 
+  ipcMain.handle(IPC_CHANNELS.CLAUDE_APPLY_PERMISSIONS_NOW, async (_event, conversationId: string) => {
+    try {
+      ensureService(claudeService, 'ClaudeCodeService');
+      validateString(conversationId, 'Conversation ID');
+      claudeService.applyPermissionsNow(conversationId);
+    } catch (error) {
+      logger.error('Failed to apply the permissions change', { error, conversationId });
+      throw new IpcError(formatErrorMessage('Failed to apply the permissions change', error), IPC_CHANNELS.CLAUDE_APPLY_PERMISSIONS_NOW, ERROR_CODES.CLAUDE_PERMISSION_FAILED, error);
+    }
+  });
+
+  ipcMain.handle(IPC_CHANNELS.CLAUDE_DISCUSSION_SETTINGS_CHANGED, async (_event, conversationId: string, settings: unknown) => {
+    try {
+      ensureService(claudeService, 'ClaudeCodeService');
+      validateString(conversationId, 'Conversation ID');
+      validateDiscussionSettings(settings);
+      await claudeService.discussionSettingsChanged(conversationId, settings);
+    } catch (error) {
+      logger.error('Failed to apply the discussion settings to its session', { error, conversationId });
+      throw new IpcError(formatErrorMessage('Failed to apply the discussion settings', error), IPC_CHANNELS.CLAUDE_DISCUSSION_SETTINGS_CHANGED, ERROR_CODES.CLAUDE_PERMISSION_FAILED, error);
+    }
+  });
+
   // Clear all session permissions for a conversation
   ipcMain.handle(IPC_CHANNELS.CLAUDE_CLEAR_SESSION_PERMISSIONS, async (_event, conversationId: string) => {
     try {

@@ -14,7 +14,8 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 
 import { IPC_CHANNELS } from '../../shared/types';
 import { MAIN_CONSTANTS } from '../constants/app';
-import { CLOSE_SAVING_MESSAGE, describeRunningWork, installCloseGuard, requestRendererFlush } from '../window';
+import { describeRunningWork } from '../utils/running-work';
+import { CLOSE_SAVING_MESSAGE, installCloseGuard, requestRendererFlush } from '../window';
 
 const { showMessageBox } = vi.hoisted(() => ({ showMessageBox: vi.fn() }));
 

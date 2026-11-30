@@ -2478,6 +2478,16 @@ export const IPC_CHANNELS = {
   CLAUDE_PERMISSION_MODE: 'claude:permission-mode',
   /** Renderer → main: edit without asking, or not, in a discussion's running session, now. */
   CLAUDE_SET_EDIT_WITHOUT_ASKING: 'claude:set-edit-without-asking',
+  /**
+   * Main → renderer: a permissions change waits to be applied to a
+   * discussion's session (what runs there, that applying would stop), or
+   * null once applied — see ClaudeCodeService.requestRestart.
+   */
+  CLAUDE_PERMISSIONS_PENDING: 'claude:permissions-pending',
+  /** Renderer → main: apply a discussion's pending permissions change now, stopping what runs. */
+  CLAUDE_APPLY_PERMISSIONS_NOW: 'claude:apply-permissions-now',
+  /** Renderer → main: a discussion's settings changed — its sandbox may need a new start of its session. */
+  CLAUDE_DISCUSSION_SETTINGS_CHANGED: 'claude:discussion-settings-changed',
   /** System status note (compaction, model change, etc.) — rendered as a separator, not inline text */
   CLAUDE_SYSTEM_NOTE: 'claude:system-note',
   /** A turn was stopped by a claude.ai usage limit with a known reset time */

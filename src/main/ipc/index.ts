@@ -84,6 +84,8 @@ const REGISTERED_CHANNELS = {
     IPC_CHANNELS.CLAUDE_GET_SESSION_PERMISSIONS,
     IPC_CHANNELS.CLAUDE_REVOKE_SESSION_PERMISSION,
     IPC_CHANNELS.CLAUDE_SET_EDIT_WITHOUT_ASKING,
+    IPC_CHANNELS.CLAUDE_APPLY_PERMISSIONS_NOW,
+    IPC_CHANNELS.CLAUDE_DISCUSSION_SETTINGS_CHANGED,
     IPC_CHANNELS.CLAUDE_CLEAR_SESSION_PERMISSIONS,
     IPC_CHANNELS.CLAUDE_SEED_SESSION_PERMISSIONS,
     IPC_CHANNELS.CLAUDE_GET_PROJECT_PERMISSIONS,
@@ -277,10 +279,10 @@ export function setupIPC(
     setupClaudeIPC(claudeService);
     setupFilesIPC(fileWatcher, configService, getMainWindow);
     setupGitIPC(gitService, configService, fileWatcher, getMainWindow);
-    setupConfigIPC(configService, getMainWindow);
+    setupConfigIPC(configService, getMainWindow, () => claudeService.settingsChanged());
     setupSandboxIPC();
     setupMcpIPC(mcpService, claudeService, getMainWindow);
-    setupProjectPermissionsIPC(projectPermissionService);
+    setupProjectPermissionsIPC(projectPermissionService, (project, kind, value) => claudeService.projectPermissionRevoked(project, kind, value));
     const stopSessionsWatch = setupClaudeSessionsIPC(getMainWindow, conversationService);
     setupConversationIPC(conversationService, claudeService, notificationService, configService);
     setupUpdateIPC(updateService);

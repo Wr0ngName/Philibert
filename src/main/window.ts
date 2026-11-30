@@ -12,6 +12,7 @@ import { IPC_CHANNELS, type LogLevel } from '../shared/types';
 import { MAIN_CONSTANTS } from './constants/app';
 import { debugLog as debugLogBase } from './utils/debugLog';
 import logger from './utils/logger';
+import { describeRunningWork } from './utils/running-work';
 
 /** Debug log with 'window' context */
 function debugLog(message: string): void {
@@ -204,24 +205,6 @@ export function installEditingContextMenu(webContents: WebContents): void {
 /**
  * Get the main window instance
  */
-/**
- * How to describe work that quitting would abandon, or null when there is
- * none.
- *
- * Separated from the dialog so the wording and the decision can be asserted
- * without Electron: whether to warn at all is the part that matters, and it
- * must be silent when nothing is running.
- */
-export function describeRunningWork(work: { turns: number; tasks: number }): string | null {
-  const parts: string[] = [];
-  if (work.turns > 0) {
-    parts.push(`${work.turns} conversation${work.turns === 1 ? '' : 's'} still working`);
-  }
-  if (work.tasks > 0) {
-    parts.push(`${work.tasks} background task${work.tasks === 1 ? '' : 's'} still running`);
-  }
-  return parts.length > 0 ? parts.join(' and ') : null;
-}
 
 /** What closing shows while it waits for saves; see installCloseGuard. */
 export interface SavingScreen {

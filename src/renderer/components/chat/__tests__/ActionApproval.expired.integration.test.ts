@@ -118,3 +118,15 @@ describe('a network ask no command waits on any more', () => {
     }
   });
 });
+
+describe('a permissions change waiting to be applied to the session', () => {
+  it('is held for its discussion while it waits, and let go once applied', async () => {
+    const chat = useChatStore();
+
+    emitIpc(IPC_CHANNELS.CLAUDE_PERMISSIONS_PENDING, CONV, '1 background task still running');
+    expect(chat.permissionsPending).toBe('1 background task still running');
+
+    emitIpc(IPC_CHANNELS.CLAUDE_PERMISSIONS_PENDING, CONV, null);
+    expect(chat.permissionsPending).toBeNull();
+  });
+});

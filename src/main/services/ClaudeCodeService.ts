@@ -39,7 +39,7 @@ import type {
   SpawnedProcess,
   ThinkingConfig,
 } from '@anthropic-ai/claude-agent-sdk';
-import { BrowserWindow } from 'electron';
+import { BrowserWindow, dialog } from 'electron';
 
 import { SESSION_GONE_NOTICE } from '../../shared/conversation-list';
 import { resolveEffortForSelection } from '../../shared/effort';
@@ -54,13 +54,14 @@ import {
   stripContextVariant,
   stripDateSuffix,
 } from '../../shared/model-id';
-import { cliSandboxSettings } from '../../shared/sandbox';
+import { cliSandboxSettings, isNetworkRule, isNetworkRuleText } from '../../shared/sandbox';
 import type { SystemPromptChoice } from '../../shared/system-prompt';
 import {
   AgentInfo,
   GlobalToolStatus,
   IPC_CHANNELS,
   PendingAction,
+  ProjectPermissionEntry,
   ActionResponse,
   SlashCommandInfo,
   EffortLevel,
@@ -88,6 +89,7 @@ import { createSender } from '../utils/ipc-helpers';
 import logger from '../utils/logger';
 import { getUserDataPath } from '../utils/paths';
 import { ClaudeCliPaths, WindowsPaths } from '../utils/resourcePaths';
+import { describeRunningWork } from '../utils/running-work';
 
 import ConfigService from './ConfigService';
 import GitService from './GitService';
@@ -343,14 +345,17 @@ interface SessionInstance {
    */
   startKey: string;
   /**
-   * A session grant was taken back that the CLI cannot drop from a running
-   * session — a directory: the session is started again, resuming, before
-   * its next message, so it runs without it. Says which, for the log.
+   * A change to its permissions that only a new start takes in (see
+   * requestRestart): why, for the log. Set, the session ends as soon as no
+   * turn and no background task runs in it, and the next message resumes it.
    */
   restartForPermissions?: string;
+  /** The user was asked about ending it while work ran: not asked again. */
+  askedForRestart?: boolean;
 }
 
 export class ClaudeCodeService {
+  private readonly getMainWindow: () => BrowserWindow | null;
   private authValidator: AuthValidator;
   private errorHandler: ErrorHandler;
 
@@ -449,6 +454,7 @@ export class ClaudeCodeService {
   ) {
     // Create bound sender using the provided window getter
     this.send = createSender(getMainWindow);
+    this.getMainWindow = getMainWindow;
 
     this.configService = configService;
     this.git = git;
@@ -669,11 +675,131 @@ export class ClaudeCodeService {
       await this.syncSessionGrants(conversationId);
     }
     const directories = removed.flatMap((e) => (e.kind === 'directory' ? [e.directory] : []));
-    if (directories.length > 0) {
-      session.restartForPermissions = `directory revoked: ${directories.join(', ')}`;
-      logger.info('Session directory grant revoked: session starts again before its next message', {
-        conversationId, directories,
-      });
+    // A folder, and a host — Claude Code keeps every host it was allowed to
+    // reach in its own memory (networkRestartReason) — are only dropped by a
+    // new start: without it, they stayed in force.
+    const hosts = removed.flatMap((e) => (e.kind === 'rule' && isNetworkRule(e) ? [e.ruleContent] : []));
+    const taken = [
+      ...(directories.length > 0 ? [`directory revoked: ${directories.join(', ')}`] : []),
+      ...(hosts.length > 0 ? [`network access revoked: ${hosts.join(', ')}`] : []),
+    ];
+    if (taken.length > 0) await this.requestRestart(conversationId, taken.join('; '), true);
+  }
+
+  /**
+   * A permission removed from a project's settings file: a network one is
+   * still in the memory of its running discussions' Claude Code
+   * (networkRestartReason), which start again before their next message.
+   */
+  async projectPermissionRevoked(workingDirectory: string, kind: ProjectPermissionEntry['kind'], value: string): Promise<void> {
+    if (kind !== 'rule' || !isNetworkRuleText(value)) return;
+    for (const [conversationId, session] of this.activeSessions) {
+      if (session.workingDirectory === workingDirectory) {
+        await this.requestRestart(conversationId, `project network access revoked: ${value}`, true);
+      }
+    }
+  }
+
+  /**
+   * A change to a discussion's permissions that only a new start of its
+   * Claude Code session takes in — a host it keeps in memory, a folder taken
+   * back, its sandbox or allowed folders. The session ends as soon as no
+   * turn and no background task runs in it, ending them, and the next
+   * message resumes it under the new permissions, as after quitting. With
+   * work running and `ask`, the user chooses, as on quitting: stop it and
+   * apply now, or apply once it has ended. Until then the window shows the
+   * change pending (CLAUDE_PERMISSIONS_PENDING).
+   */
+  private async requestRestart(conversationId: string, reason: string, ask: boolean): Promise<void> {
+    const session = this.activeSessions.get(conversationId);
+    if (!session) return;
+    session.restartForPermissions = reason;
+    logger.info('Permissions change takes a new start of the session', { conversationId, reason, ask });
+    await this.applyPendingRestart(conversationId, ask);
+  }
+
+  /**
+   * What runs in a discussion's session that ending it would stop. `sending`:
+   * a message is being sent, whose own turn — already counted as running —
+   * is not work to stop: it has not started.
+   */
+  private runningWorkOf(conversationId: string, sending = false): { turns: number; tasks: number } {
+    return {
+      turns: !sending && this.processingSessions.has(conversationId) ? 1 : 0,
+      // Every live task, watchers too: ending the session ends them all.
+      tasks: (this.liveBackgroundTasks.get(conversationId) ?? []).length,
+    };
+  }
+
+  /** End the session for its pending permissions change, now if nothing runs: see requestRestart. */
+  private async applyPendingRestart(conversationId: string, ask: boolean, sending = false): Promise<void> {
+    const session = this.activeSessions.get(conversationId);
+    if (!session?.restartForPermissions) return;
+    const running = describeRunningWork(this.runningWorkOf(conversationId, sending));
+    if (!running) {
+      this.endForPermissions(conversationId, false);
+      return;
+    }
+    this.send(IPC_CHANNELS.CLAUDE_PERMISSIONS_PENDING, conversationId, running);
+    if (!ask || session.askedForRestart) return;
+    session.askedForRestart = true;
+    const window = this.getMainWindow();
+    if (!window) return;
+    const them = running.includes(' and ') || !running.startsWith('1 ') ? 'them' : 'it';
+    let response = 0;
+    try {
+      ({ response } = await dialog.showMessageBox(window, {
+        type: 'warning',
+        buttons: ['Apply when done', 'Stop and apply now'],
+        defaultId: 0,
+        cancelId: 0,
+        title: 'Work still in progress',
+        message: 'Apply the permission change now?',
+        detail: `In this discussion: ${running}. Applying the change starts its Claude session again, which stops ${them}. `
+          + `Otherwise it applies once ${them === 'it' ? 'it has' : 'they have'} ended — until then, the previous permissions stay in force.`,
+      }));
+    } catch (error) {
+      logger.error('Permissions change confirmation dialog failed', { conversationId, error });
+    }
+    if (response === 1 && this.activeSessions.get(conversationId) === session) this.endForPermissions(conversationId, true);
+  }
+
+  /** The window's "Stop and apply now", on a pending change: ends the session, its work with it. */
+  applyPermissionsNow(conversationId: string): void {
+    if (this.activeSessions.get(conversationId)?.restartForPermissions) this.endForPermissions(conversationId, true);
+  }
+
+  /** End a session for its permissions change: the next message resumes it under them. */
+  private endForPermissions(conversationId: string, stopping: boolean): void {
+    logger.info('Session ended to start again under changed permissions', {
+      conversationId, reason: this.activeSessions.get(conversationId)?.restartForPermissions, stopping,
+    });
+    if (stopping) this.terminateSession(conversationId);
+    else this.cleanupSession(conversationId);
+    this.send(IPC_CHANNELS.CLAUDE_PERMISSIONS_PENDING, conversationId, null);
+  }
+
+  /**
+   * A discussion's settings changed in the window: a sandbox that differs
+   * from the one its session runs takes a new start (requestRestart), asked
+   * about when work runs.
+   */
+  async discussionSettingsChanged(conversationId: string, settings: DiscussionSettings): Promise<void> {
+    const session = this.activeSessions.get(conversationId);
+    if (!session || session.startKey === await this.startKeyFor(settings.sandboxed, session.workingDirectory)) return;
+    await this.requestRestart(conversationId, `sandbox or folders changed: ${settings.sandboxed ? 'sandboxed' : 'not sandboxed'}`, true);
+  }
+
+  /**
+   * The app's settings changed: a session whose allowed folders or hosts
+   * (Settings, a project's page) now differ from those it runs on takes a
+   * new start, once nothing runs in it — the menu says it is pending.
+   */
+  async settingsChanged(): Promise<void> {
+    for (const [conversationId, session] of this.activeSessions) {
+      if (session.startKey !== await this.startKeyFor(session.sandboxed, session.workingDirectory)) {
+        await this.requestRestart(conversationId, 'allowed folders or sites changed', false);
+      }
     }
   }
 
@@ -759,9 +885,9 @@ export class ClaudeCodeService {
   }
 
   /** The sandbox settings a session of these discussion settings, in this folder, runs under: see cliSandboxSettings. */
-  private async sandboxSettingsFor(settings: DiscussionSettings, workingDirectory: string) {
+  private async sandboxSettingsFor(sandboxed: boolean, workingDirectory: string) {
     return cliSandboxSettings(
-      settings.sandboxed,
+      sandboxed,
       await this.configService.getSandboxPreferences(),
       await this.configService.getProjectSandbox(workingDirectory),
     );
@@ -793,9 +919,9 @@ export class ClaudeCodeService {
    * those reach the running session with the answer (addDirectories), and a
    * revoked one restarts it by itself (restartForPermissions).
    */
-  private async startKeyFor(settings: DiscussionSettings, workingDirectory: string): Promise<string> {
+  private async startKeyFor(sandboxed: boolean, workingDirectory: string): Promise<string> {
     return JSON.stringify({
-      sandbox: await this.sandboxSettingsFor(settings, workingDirectory),
+      sandbox: await this.sandboxSettingsFor(sandboxed, workingDirectory),
       folders: additionalFolders({ workingDirectory, listed: await this.listedFolders(workingDirectory), added: [] }),
     });
   }
@@ -894,26 +1020,40 @@ export class ClaudeCodeService {
       );
     }
 
-    // A session grant was revoked that only a new start drops (a directory),
-    // or the discussion's sandbox changed: replaced the same way, resuming
-    // its SDK session.
+    // A change only a new start takes in (requestRestart) — pending, or the
+    // discussion's sandbox or folders differ by now: the session is replaced
+    // the same way, resuming its SDK session. Not over background tasks it
+    // would stop, unless the user says so: then the message goes to it as it
+    // is, the change still pending.
     const restartReason = existingSession && !existingSession.inputChannel.isClosed()
       ? existingSession.restartForPermissions
-        ?? (existingSession.startKey !== await this.startKeyFor(settings, workingDirectory)
+        ?? (existingSession.startKey !== await this.startKeyFor(settings.sandboxed, workingDirectory)
           ? `sandbox or folders changed: ${settings.sandboxed ? 'sandboxed' : 'not sandboxed'}`
           : undefined)
       : undefined;
     if (existingSession && restartReason) {
-      logger.info('Replacing session to run under changed permissions', {
-        conversationId,
-        reason: restartReason,
-        willResumeSdkSession: existingSession.sdkSessionId ?? '(none yet)',
-      });
-      const resumeFrom = resumeSessionId ?? existingSession.sdkSessionId ?? undefined;
-      this.retireSession(conversationId);
-      return this.startNewSession(
-        conversationId, message, workingDirectory, settings, isSlashCommand, resumeFrom, images,
-      );
+      existingSession.restartForPermissions = restartReason;
+      const running = () => describeRunningWork(this.runningWorkOf(conversationId, true));
+      if (running()) await this.applyPendingRestart(conversationId, true, true);
+      const ended = this.activeSessions.get(conversationId) !== existingSession;
+      if (ended || !running()) {
+        logger.info('Replacing session to run under changed permissions', {
+          conversationId,
+          reason: restartReason,
+          willResumeSdkSession: existingSession.sdkSessionId ?? '(none yet)',
+        });
+        const resumeFrom = resumeSessionId ?? existingSession.sdkSessionId ?? undefined;
+        if (ended) {
+          this.processingSessions.add(conversationId);
+          this.emitActiveQueryCount();
+        } else {
+          this.retireSession(conversationId);
+        }
+        this.send(IPC_CHANNELS.CLAUDE_PERMISSIONS_PENDING, conversationId, null);
+        return this.startNewSession(
+          conversationId, message, workingDirectory, settings, isSlashCommand, resumeFrom, images,
+        );
+      }
     }
 
     if (existingSession && !existingSession.inputChannel.isClosed()) {
@@ -1259,6 +1399,7 @@ export class ClaudeCodeService {
       {
         sync: () => this.syncSessionGrants(conversationId),
         sandboxed: () => settings.sandboxed,
+        restartWhenIdle: (reason) => this.requestRestart(conversationId, reason, false),
       },
     );
     // Its network asks expire once no command is left that could be waiting on them.
@@ -1292,6 +1433,8 @@ export class ClaudeCodeService {
         this.liveBackgroundTasks.set(conversationId, tasks);
         this.send(IPC_CHANNELS.CLAUDE_BACKGROUND_TASKS_CHANGED, conversationId, tasks);
         runningCommands.tasksLive(tasks.length);
+        // A permissions change waiting for the work to end: it may have.
+        void this.applyPendingRestart(conversationId, false);
       },
       onUsageUpdate: async (usage: SessionUsage) => {
         try {
@@ -1390,6 +1533,7 @@ export class ClaudeCodeService {
       onSessionIdle: () => {
         runningCommands.idle();
         this.endStrandedTurn(conversationId, 'session reported idle');
+        void this.applyPendingRestart(conversationId, false);
       },
       onPermissionMode: (mode: string) => {
         this.send(IPC_CHANNELS.CLAUDE_PERMISSION_MODE, conversationId, mode);
@@ -1524,8 +1668,8 @@ export class ClaudeCodeService {
       // The session grants the CLI takes at start: the mode and directories
       // (the rules are given once it runs, below).
       const folders = additionalFolders(await this.folderSources(conversationId, workingDirectory, settings.sandboxed));
-      const sandbox = await this.sandboxSettingsFor(settings, workingDirectory);
-      const startKey = await this.startKeyFor(settings, workingDirectory);
+      const sandbox = await this.sandboxSettingsFor(settings.sandboxed, workingDirectory);
+      const startKey = await this.startKeyFor(settings.sandboxed, workingDirectory);
 
       // Start query with AsyncIterable prompt — this keeps the process alive
       const queryIterator = query({
@@ -2750,6 +2894,8 @@ export class ClaudeCodeService {
     this.emitActiveQueryCount();
     this.send(IPC_CHANNELS.CLAUDE_DONE, conversationId);
     void this.notificationService.showTurnEnded(conversationId, this.runningTasks(conversationId).length);
+    // A permissions change waiting for the turn to end: it has.
+    void this.applyPendingRestart(conversationId, false);
   }
 
   /**

@@ -172,11 +172,17 @@ describe('SessionPermissionsDropdown sandbox', () => {
   let getToolGrants: ReturnType<typeof vi.fn>;
   /** The running session's edit mode, switched (main: ClaudeCodeService.setEditWithoutAsking). */
   let setEditWithoutAsking: ReturnType<typeof vi.fn>;
+  /** The sandbox switched, told to the running session (main: ClaudeCodeService.discussionSettingsChanged). */
+  let discussionSettingsChanged: ReturnType<typeof vi.fn>;
+  /** "Stop and apply now" on a pending change (main: ClaudeCodeService.applyPermissionsNow). */
+  let applyPermissionsNow: ReturnType<typeof vi.fn>;
 
   beforeEach(() => {
     setActivePinia(createPinia());
     getToolGrants = vi.fn().mockResolvedValue([]);
     setEditWithoutAsking = vi.fn().mockResolvedValue(undefined);
+    discussionSettingsChanged = vi.fn().mockResolvedValue(undefined);
+    applyPermissionsNow = vi.fn().mockResolvedValue(undefined);
     (globalThis as unknown as { window: Record<string, unknown> }).window.electron = {
       claude: {
         getSessionPermissions: vi.fn().mockResolvedValue([SHELL_IN_SANDBOX, SHELL_UNRESTRICTED, SESSION_GRANT, MODE_IN_SANDBOX]),
@@ -185,6 +191,8 @@ describe('SessionPermissionsDropdown sandbox', () => {
         revokeProjectPermission: vi.fn(),
         getToolGrants,
         setEditWithoutAsking,
+        discussionSettingsChanged,
+        applyPermissionsNow,
       },
       config: { set: vi.fn().mockResolvedValue(undefined) },
       files: { onChange: vi.fn(() => () => {}) },
@@ -214,6 +222,47 @@ describe('SessionPermissionsDropdown sandbox', () => {
     expect(useConversationsStore().settingsOf('conv-1').sandboxed).toBe(false);
     expect(useSettingsStore().sandbox.enabledByDefault).toBe(true);
     expect(window.electron.config.set).not.toHaveBeenCalled();
+  });
+
+  it('tells the running session at once, for it to start again sandboxed as it now is', async () => {
+    const wrapper = await mountOpen();
+
+    await wrapper.get('[data-testid="sandbox-toggle"]').trigger('click');
+    await flushPromises();
+
+    expect(discussionSettingsChanged).toHaveBeenCalledWith('conv-1', expect.objectContaining({ sandboxed: false }));
+  });
+
+  describe('a change not applied to the session yet', () => {
+    it('is said on the shield, and in the menu with what it waits for', async () => {
+      useChatStore().setPermissionsPending('conv-1', '1 background task still running');
+      const wrapper = await mountOpen();
+
+      expect(wrapper.find('[data-testid="permissions-pending-dot"]').exists()).toBe(true);
+      expect(wrapper.get('[data-testid="permissions-shield"]').attributes('title')).toMatch(/^Changes not applied yet/);
+      expect(wrapper.get('[data-testid="permissions-pending"]').text()).toContain(
+        'Changes not applied yet: 1 background task still running. Until it ends, the previous permissions stay in force.',
+      );
+    });
+
+    it('is applied now, stopping what runs, from its button', async () => {
+      useChatStore().setPermissionsPending('conv-1', '1 background task still running');
+      const wrapper = await mountOpen();
+
+      await wrapper.get('[data-testid="apply-permissions-now"]').trigger('click');
+
+      expect(applyPermissionsNow).toHaveBeenCalledWith('conv-1');
+    });
+
+    it('is not shown once applied, nor for another discussion', async () => {
+      useChatStore().setPermissionsPending('conv-2', '1 background task still running');
+      useChatStore().setPermissionsPending('conv-1', '1 background task still running');
+      useChatStore().setPermissionsPending('conv-1', null);
+      const wrapper = await mountOpen();
+
+      expect(wrapper.find('[data-testid="permissions-pending-dot"]').exists()).toBe(false);
+      expect(wrapper.find('[data-testid="permissions-pending"]').exists()).toBe(false);
+    });
   });
 
   it('out of the sandbox, marks a grant made inside it stopped and one made outside it as reaching anywhere, and the shield red', async () => {

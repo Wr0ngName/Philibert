@@ -249,6 +249,15 @@ export interface ElectronAPI {
     setEditWithoutAsking: (conversationId: string, on: boolean) => Promise<void>;
     /** Listen for the permission mode Claude Code reports a discussion's session runs in */
     onPermissionMode: (callback: (conversationId: string, mode: string) => void) => () => void;
+    /**
+     * A permissions change waiting to be applied to a discussion's session:
+     * what runs there that applying it would stop; null once applied.
+     */
+    onPermissionsPending: (callback: (conversationId: string, waitingFor: string | null) => void) => () => void;
+    /** Apply a discussion's pending permissions change now, stopping what runs in it. */
+    applyPermissionsNow: (conversationId: string) => Promise<void>;
+    /** A discussion's settings changed: its session starts again if its sandbox differs. */
+    discussionSettingsChanged: (conversationId: string, settings: DiscussionSettings) => Promise<void>;
     /** Listen for session permission changes */
     onSessionPermissionsChanged: (callback: (conversationId: string, permissions: SessionPermissionEntry[]) => void) => () => void;
     /** Allow rules and directories from the project's settings files */

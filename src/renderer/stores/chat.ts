@@ -93,6 +93,12 @@ export interface ConversationState {
    */
   usageLimitWait: UsageLimitWait | null;
   /**
+   * A permissions change not applied to the session yet: what runs there
+   * that applying it would stop (main: ClaudeCodeService.requestRestart).
+   * Null when the session runs under the permissions shown.
+   */
+  permissionsPending: string | null;
+  /**
    * What Claude Code will do later in this conversation's session — cron
    * jobs and wake-ups — as the main process last reported them. Not
    * persisted: they live in the session's CLI process.
@@ -334,6 +340,7 @@ function createConversationState(): ConversationState {
     messagesToAgents: [],
     queueHeld: false,
     usageLimitWait: null,
+    permissionsPending: null,
     sessionSchedules: [],
     backgroundTasks: new Map(),
     taskListItems: new Map(),
@@ -484,6 +491,8 @@ export const useChatStore = defineStore('chat', () => {
 
   /** The usage-limit reset the current conversation is waiting on, if any. */
   const usageLimitWait = computed(() => getCurrentState()?.usageLimitWait ?? null);
+  /** The open discussion's permissions change not applied yet: see ConversationState.permissionsPending. */
+  const permissionsPending = computed(() => getCurrentState()?.permissionsPending ?? null);
 
   /**
    * Everything scheduled, in every conversation: its session's schedules and
@@ -3080,6 +3089,13 @@ export const useChatStore = defineStore('chat', () => {
     getConversationState(conversationId).usageLimitWait = wait;
   }
 
+  /** A permissions change waiting to be applied to a conversation's session, or applied (null). */
+  function setPermissionsPending(conversationId: string, waitingFor: string | null): void {
+    // Nothing pending for a conversation that has no state must not create one.
+    if (!waitingFor && !conversationStates.value.has(conversationId)) return;
+    getConversationState(conversationId).permissionsPending = waitingFor;
+  }
+
   /** Replace what a conversation's session will do later, as last reported. */
   function setSessionSchedules(conversationId: string, schedules: SessionSchedule[]): void {
     // Nothing for a conversation that has no state must not create one.
@@ -3313,6 +3329,8 @@ export const useChatStore = defineStore('chat', () => {
     usageWarning,
     setUsageWarning,
     usageLimitWait,
+    permissionsPending,
+    setPermissionsPending,
     hasUsageLimitWait,
     setUsageLimitWait,
     scheduleSources,

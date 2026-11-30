@@ -28,7 +28,12 @@ let sandboxChoices: ReturnType<typeof vi.fn>;
 beforeEach(() => {
   setActivePinia(createPinia());
   sandboxChoices = vi.fn().mockResolvedValue([]);
-  (window as unknown as { electron: unknown }).electron = { platform: 'linux', conversation: { sandboxChoices } };
+  (window as unknown as { electron: unknown }).electron = {
+    platform: 'linux',
+    conversation: { sandboxChoices },
+    // A sandbox switched reaches the running session (conversations.setCurrentSettings).
+    claude: { discussionSettingsChanged: async () => undefined },
+  };
   useSettingsStore().config.workingDirectory = PROJECT;
   useConversationsStore().currentConversationId = 'conv-1';
 });

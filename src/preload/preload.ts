@@ -270,6 +270,18 @@ const electronAPI: ElectronAPI = {
     setEditWithoutAsking: (conversationId: string, on: boolean) =>
       ipcRenderer.invoke(IPC_CHANNELS.CLAUDE_SET_EDIT_WITHOUT_ASKING, conversationId, on),
 
+    onPermissionsPending: (callback: (conversationId: string, waitingFor: string | null) => void) => {
+      const handler = (_event: Electron.IpcRendererEvent, conversationId: string, waitingFor: string | null) => callback(conversationId, waitingFor);
+      ipcRenderer.on(IPC_CHANNELS.CLAUDE_PERMISSIONS_PENDING, handler);
+      return () => ipcRenderer.removeListener(IPC_CHANNELS.CLAUDE_PERMISSIONS_PENDING, handler);
+    },
+
+    applyPermissionsNow: (conversationId: string) =>
+      ipcRenderer.invoke(IPC_CHANNELS.CLAUDE_APPLY_PERMISSIONS_NOW, conversationId),
+
+    discussionSettingsChanged: (conversationId: string, settings: DiscussionSettings) =>
+      ipcRenderer.invoke(IPC_CHANNELS.CLAUDE_DISCUSSION_SETTINGS_CHANGED, conversationId, settings),
+
     onPermissionMode: (callback: (conversationId: string, mode: string) => void) => {
       const handler = (_event: Electron.IpcRendererEvent, conversationId: string, mode: string) => callback(conversationId, mode);
       ipcRenderer.on(IPC_CHANNELS.CLAUDE_PERMISSION_MODE, handler);

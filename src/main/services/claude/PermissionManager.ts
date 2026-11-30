@@ -61,6 +61,32 @@ function networkSuggestions(ruleContent: string): PermissionUpdate[] {
   ];
 }
 
+/** How far each scope reaches: a wider one covers the narrower. */
+const SCOPE_PRIORITY: Record<PermissionScope, number> = { session: 0, project: 1, global: 2 };
+
+/**
+ * Why a session must start again, resuming, before its next message once a
+ * network ask is allowed — or null. Claude Code keeps every host an ask was
+ * allowed for in its own memory, for the rest of the session, whatever the
+ * answer granted, and nothing takes one out but a new start (measured, CLI
+ * 2.1.332: a host allowed once was not asked again; nor after its rules were
+ * removed). And a settings-file rule does not reach the running session's
+ * sandbox: "any site" saved for the project left the next host asked, even
+ * seconds later; a new start reads it.
+ *
+ * - Allowed once: not kept past this command's turn — without the new start,
+ *   "Allow" kept the host for the whole session.
+ * - Any site, saved for the project or everywhere: in force from the next
+ *   message.
+ * - A host or any site for the session: its rule is in the session's flag
+ *   settings, live (P21) — nothing to do.
+ */
+export function networkRestartReason(host: string, granted: PermissionUpdate[], scope: PermissionScope | undefined): string | null {
+  if (!scope) return `network access allowed once: ${host}`;
+  const savedAllSites = granted.some((u) => u.type === 'addRules' && u.behavior === 'allow' && u.destination !== 'session'
+    && u.rules.some((r) => r.toolName === 'WebFetch' && r.ruleContent === ALL_NETWORK_RULE_CONTENT));
+  return savedAllSites ? `any site allowed for the ${scope === 'global' ? 'user' : 'project'}` : null;
+}
 
 /** Prefix used by Claude Code for user messages that answer an AskUserQuestion */
 export const ASK_USER_QUESTION_PREFIX = '[User answered AskUserQuestion]:';
@@ -143,6 +169,12 @@ export interface SessionGrantHooks {
   sync(): Promise<void>;
   /** Whether the session runs its shell commands sandboxed. */
   sandboxed(): boolean;
+  /**
+   * Start the session again, resuming it, once no turn nor background task
+   * runs in it: for what only a new start takes in — see
+   * networkRestartReason. Never over running work: nothing is lost for it.
+   */
+  restartWhenIdle(reason: string): Promise<void>;
 }
 
 /** An allow rule for this session: kept by Philibert, given to the CLI by syncSessionGrants. */
@@ -900,7 +932,6 @@ export class PermissionManager {
     suggestions: PermissionUpdate[],
     chosenScope: PermissionScope
   ): PermissionUpdate[] {
-    const SCOPE_PRIORITY: Record<PermissionScope, number> = { session: 0, project: 1, global: 2 };
     const chosenPriority = SCOPE_PRIORITY[chosenScope];
 
     return suggestions.filter((s) => {
@@ -988,6 +1019,11 @@ export class PermissionManager {
         }
       }
 
+      const restart = pending.toolName === SANDBOX_NETWORK_TOOL
+        ? networkRestartReason(String(pending.input.host), granted, chosen?.scope)
+        : null;
+      if (restart) void this.sessionGrants?.restartWhenIdle(restart);
+
       pending.resolve(result);
 
       // The asks still open that this grant covers are answered by it too,
@@ -1027,8 +1063,40 @@ export class PermissionManager {
    *
    * Never a mode: "edit without asking" is the discussion's own setting
    * (DiscussionSettings.editWithoutAsking), switched in the open.
+   *
+   * Never the same rule twice: a project or global option grants a rule at
+   * its own scope only, not also as a copy for the session — the CLI has a
+   * settings-file rule given back with an answer in force at once (measured,
+   * CLI 2.1.332: the same command, and a WebFetch to the same host, ran
+   * unasked next), and a copy made one permission two entries, each to be
+   * removed apart. What a narrower scope grants besides — a folder for the
+   * session — stays.
    */
   private optionUpdates(
+    toolName: string,
+    offered: OfferedGrants,
+    option: { scope: PermissionScope; variant?: PermissionOptionVariant; folders?: string[] },
+  ): PermissionUpdate[] {
+    return this.withoutNarrowerCopies(this.optionGrants(toolName, offered, option), option.scope);
+  }
+
+  /** The allow rules an option grants at a narrower scope than its own that it grants at its own too, left out. */
+  private withoutNarrowerCopies(updates: PermissionUpdate[], scope: PermissionScope): PermissionUpdate[] {
+    const key = (r: { toolName: string; ruleContent?: string }) => `${r.toolName}(${r.ruleContent ?? ''})`;
+    const isAllow = (u: PermissionUpdate): u is Extract<PermissionUpdate, { type: 'addRules' }> =>
+      u.type === 'addRules' && u.behavior === 'allow';
+    const atScope = new Set(updates
+      .filter((u) => isAllow(u) && this.mapDestinationToScope(u.destination) === scope)
+      .flatMap((u) => (isAllow(u) ? u.rules.map(key) : [])));
+    return updates.flatMap((u): PermissionUpdate[] => {
+      if (!isAllow(u) || SCOPE_PRIORITY[this.mapDestinationToScope(u.destination)] >= SCOPE_PRIORITY[scope]) return [u];
+      const rules = u.rules.filter((r) => !atScope.has(key(r)));
+      return rules.length > 0 ? [{ ...u, rules }] : [];
+    });
+  }
+
+  /** What an option grants, before narrower copies are left out: see optionUpdates. */
+  private optionGrants(
     toolName: string,
     offered: OfferedGrants,
     option: { scope: PermissionScope; variant?: PermissionOptionVariant; folders?: string[] },
