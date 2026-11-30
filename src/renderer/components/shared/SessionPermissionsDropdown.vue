@@ -182,7 +182,7 @@ const SHIELD_TONE = {
 /** What the colour says, on the shield and at the top of the menu. */
 const SHIELD_TITLE = {
   none: '',
-  anywhere: 'Some Bash/PowerShell commands run unasked, unsandboxed: they can change any file',
+  anywhere: 'Some Bash/PowerShell commands run unasked, outside the sandbox',
   folders: 'Some changes happen unasked, only in the allowed folders',
   asks: 'Every change asks first',
 } as const;
@@ -375,7 +375,7 @@ onUnmounted(() => {
     <TransitionFade type="scale">
       <div
         v-if="isOpen"
-        class="absolute right-0 top-full mt-1 z-50 min-w-[260px] max-w-[340px] rounded-lg shadow-lg border border-surface-200 dark:border-surface-700 bg-white dark:bg-surface-800 py-1 overflow-hidden"
+        class="absolute right-0 top-full mt-1 z-50 w-[27rem] max-w-[calc(100vw-1rem)] rounded-lg shadow-lg border border-surface-200 dark:border-surface-700 bg-white dark:bg-surface-800 py-1 overflow-hidden"
       >
         <!-- Header -->
         <div class="px-3 py-2 border-b border-surface-200 dark:border-surface-700">

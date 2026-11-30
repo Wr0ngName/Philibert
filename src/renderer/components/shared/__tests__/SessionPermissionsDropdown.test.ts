@@ -221,7 +221,7 @@ describe('SessionPermissionsDropdown sandbox', () => {
 
     expect(reaches(wrapper)).toEqual(['stopped', 'anywhere', 'stopped']);
     expect(wrapper.get('[data-testid="permissions-shield"]').classes()).toContain('text-red-500');
-    expect(wrapper.get('[data-testid="permissions-shield"]').attributes('title')).toContain('Some Bash/PowerShell commands run unasked, unsandboxed: they can change any file');
+    expect(wrapper.get('[data-testid="permissions-shield"]').attributes('title')).toContain('Some Bash/PowerShell commands run unasked, outside the sandbox');
   });
 
   describe('leaving it while a shell is allowed whole', () => {
