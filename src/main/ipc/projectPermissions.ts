@@ -16,11 +16,19 @@ const ENTRY_KINDS: ReadonlyArray<ProjectPermissionEntry['kind']> = ['rule', 'dir
 /**
  * @param onRevoked Told of each entry removed, after it is: a network one
  *   still allowed in a running discussion's Claude Code has it start again
- *   (ClaudeCodeService.projectPermissionRevoked).
+ *   (ClaudeCodeService.projectPermissionRevoked) — asking the user first when
+ *   work runs, who may keep the permission: `restore` puts it back. Awaited,
+ *   so the list returned is the one after that answer, and a failure to put
+ *   it back reaches the window as the removal's own would.
  */
 export function setupProjectPermissionsIPC(
   projectPermissionService: ProjectPermissionService,
-  onRevoked: (workingDirectory: string, kind: ProjectPermissionEntry['kind'], value: string) => void = () => {},
+  onRevoked: (
+    workingDirectory: string,
+    kind: ProjectPermissionEntry['kind'],
+    value: string,
+    restore: () => void,
+  ) => Promise<void> = async () => {},
 ): void {
   const requireProject = (workingDirectory: unknown): string => {
     validateString(workingDirectory, 'Working directory');
@@ -58,9 +66,9 @@ export function setupProjectPermissionsIPC(
         }
         validateString(value, 'Permission');
         const project = requireProject(workingDirectory);
-        const entries = projectPermissionService.revoke(project, kind, value);
-        onRevoked(project, kind, value);
-        return entries;
+        projectPermissionService.revoke(project, kind, value);
+        await onRevoked(project, kind, value, () => projectPermissionService.restore(project, kind, value));
+        return projectPermissionService.list(project);
       } catch (error) {
         logger.error('Failed to revoke project permission', { error, kind, value });
         throw toSettingsIpcError('Failed to revoke the project permission', error);

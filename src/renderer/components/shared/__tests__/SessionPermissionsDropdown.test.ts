@@ -120,7 +120,7 @@ describe('SessionPermissionsDropdown project permissions', () => {
     await wrapper.find('[data-testid="revoke-project-permission"]').trigger('click');
     await flushPromises();
 
-    expect(useChatStore().error).toBe('Could not remove the permission: Could not save settings.local.json.');
+    expect(useChatStore().error).toBe('The permission change failed: Could not save settings.local.json.');
     expect(wrapper.findAll('[data-testid="project-permission"]')).toHaveLength(2);
   });
 
@@ -194,7 +194,7 @@ describe('SessionPermissionsDropdown sandbox', () => {
     setActivePinia(createPinia());
     getToolGrants = vi.fn().mockResolvedValue([]);
     setEditWithoutAsking = vi.fn().mockResolvedValue(undefined);
-    discussionSettingsChanged = vi.fn().mockResolvedValue(undefined);
+    discussionSettingsChanged = vi.fn().mockResolvedValue(false);
     applyPermissionsNow = vi.fn().mockResolvedValue(undefined);
     (globalThis as unknown as { window: Record<string, unknown> }).window.electron = {
       claude: {
@@ -244,6 +244,17 @@ describe('SessionPermissionsDropdown sandbox', () => {
     await flushPromises();
 
     expect(discussionSettingsChanged).toHaveBeenCalledWith('conv-1', expect.objectContaining({ sandboxed: false }));
+  });
+
+  it('puts the switch back when the user, asked as work ran, keeps the sandbox as it was', async () => {
+    discussionSettingsChanged.mockResolvedValue(true);
+    const wrapper = await mountOpen();
+
+    await wrapper.get('[data-testid="sandbox-toggle"]').trigger('click');
+    await flushPromises();
+
+    expect(useConversationsStore().settingsOf('conv-1').sandboxed).toBe(true);
+    expect(wrapper.get('[data-testid="sandbox-toggle"]').attributes('aria-checked')).toBe('true');
   });
 
   describe('a change not applied to the session yet', () => {

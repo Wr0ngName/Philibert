@@ -4379,13 +4379,16 @@ describe('ClaudeCodeService', () => {
         it('with a background task running, asks — as quitting does — and, kept waiting, ends the session once the task has ended', async () => {
           const { iterator, feed, end, sent } = await idleWithNetworkGrant();
           await feed(liveTasks(1));
-          mockDialog.showMessageBox.mockResolvedValue({ response: 0 });
+          mockDialog.showMessageBox.mockResolvedValue({ response: 1 });
 
           await service.revokeSessionPermission(TEST_CONV_ID, 'net');
 
           expect(mockDialog.showMessageBox).toHaveBeenCalledTimes(1);
-          const asked = mockDialog.showMessageBox.mock.calls[0]![1] as { buttons: string[]; message: string; detail: string };
-          expect(asked.buttons).toEqual(['Apply when done', 'Stop and apply now']);
+          const asked = mockDialog.showMessageBox.mock.calls[0]![1] as { buttons: string[]; message: string; detail: string; defaultId: number; cancelId: number };
+          expect(asked.buttons).toEqual(['Keep the permission', 'Apply when done', 'Stop and apply now']);
+          // Enter applies when done; closing the dialog keeps the permission.
+          expect(asked.defaultId).toBe(1);
+          expect(asked.cancelId).toBe(0);
           expect(asked.message).toBe('Apply the permission change now?');
           expect(asked.detail).toContain('1 background task still running');
           expect(asked.detail).toContain('the previous permissions stay in force');
@@ -4402,7 +4405,7 @@ describe('ClaudeCodeService', () => {
         it('stops the task and applies the change at once when the user says so', async () => {
           const { iterator, feed, end, sent } = await idleWithNetworkGrant();
           await feed(liveTasks(1));
-          mockDialog.showMessageBox.mockResolvedValue({ response: 1 });
+          mockDialog.showMessageBox.mockResolvedValue({ response: 2 });
 
           await service.revokeSessionPermission(TEST_CONV_ID, 'net');
 
@@ -4415,7 +4418,7 @@ describe('ClaudeCodeService', () => {
         it('applies a change left waiting when the window says "Stop and apply now"', async () => {
           const { iterator, feed, end, sent } = await idleWithNetworkGrant();
           await feed(liveTasks(1));
-          mockDialog.showMessageBox.mockResolvedValue({ response: 0 });
+          mockDialog.showMessageBox.mockResolvedValue({ response: 1 });
           await service.revokeSessionPermission(TEST_CONV_ID, 'net');
           expect(iterator.close).not.toHaveBeenCalled();
 
@@ -4430,7 +4433,7 @@ describe('ClaudeCodeService', () => {
         it('asks once, and sends a message into the session as it is while the change waits', async () => {
           const { iterator, feed, end, sent } = await idleWithNetworkGrant();
           await feed(liveTasks(1));
-          mockDialog.showMessageBox.mockResolvedValue({ response: 0 });
+          mockDialog.showMessageBox.mockResolvedValue({ response: 1 });
           await service.revokeSessionPermission(TEST_CONV_ID, 'net');
 
           const next = service.sendMessage(TEST_CONV_ID, 'Next', '/home/user', 'session-a', undefined, SANDBOXED);
@@ -4483,11 +4486,11 @@ describe('ClaudeCodeService', () => {
         it("starts the project's discussions again when a network permission is taken out of its settings file, and only for that", async () => {
           const { iterator, end, sent } = await idleWithNetworkGrant();
 
-          await service.projectPermissionRevoked('/home/user', 'rule', 'Bash(npm test)');
-          await service.projectPermissionRevoked('/elsewhere', 'rule', 'WebFetch(domain:example.com)');
+          await service.projectPermissionRevoked('/home/user', 'rule', 'Bash(npm test)', vi.fn());
+          await service.projectPermissionRevoked('/elsewhere', 'rule', 'WebFetch(domain:example.com)', vi.fn());
           expect(iterator.close).not.toHaveBeenCalled();
 
-          await service.projectPermissionRevoked('/home/user', 'rule', 'WebFetch(domain:example.com)');
+          await service.projectPermissionRevoked('/home/user', 'rule', 'WebFetch(domain:example.com)', vi.fn());
           expect(iterator.close).toHaveBeenCalled();
           await end();
           await sent;
@@ -4497,7 +4500,7 @@ describe('ClaudeCodeService', () => {
           const session = fedSession();
           const sent = service.sendMessage(TEST_CONV_ID, 'Hello', '/home/user', undefined, undefined, SANDBOXED);
           await tick();
-          mockDialog.showMessageBox.mockResolvedValue({ response: 0 });
+          mockDialog.showMessageBox.mockResolvedValue({ response: 1 });
 
           await service.discussionSettingsChanged(TEST_CONV_ID, UNSANDBOXED);
 
@@ -4509,7 +4512,85 @@ describe('ClaudeCodeService', () => {
           await sent;
         });
 
-        it('takes nothing in for a sandbox switched back to what the session runs', async () => {
+                it('puts the permission back when the user keeps it — closing the dialog too — and nothing waits any more', async () => {
+          const { iterator, feed, end, sent } = await idleWithNetworkGrant();
+          await feed(liveTasks(1));
+          mockDialog.showMessageBox.mockResolvedValue({ response: 0 });
+
+          await service.revokeSessionPermission(TEST_CONV_ID, 'net');
+
+          expect(service.getSessionPermissions(TEST_CONV_ID).map((e) => e.id)).toEqual(['net']);
+          expect(pending().at(-1)).toBeNull();
+          await feed(liveTasks(0));
+          expect(iterator.close).not.toHaveBeenCalled();
+          await end();
+          await sent;
+        });
+
+        it('leaves a change already waiting, unasked, waiting when the user keeps the next one', async () => {
+          const { iterator, feed, end, sent } = await idleWithNetworkGrant();
+          await feed(liveTasks(1));
+          await configService.setConfig({ sandbox: { enabledByDefault: true, editWithoutAskingByDefault: false, allowedDomains: [], allowWrite: ['/srv/new'] } });
+          await service.settingsChanged();
+          mockDialog.showMessageBox.mockResolvedValue({ response: 0 });
+
+          await service.revokeSessionPermission(TEST_CONV_ID, 'net');
+
+          expect(service.getSessionPermissions(TEST_CONV_ID).map((e) => e.id)).toEqual(['net']);
+          expect(pending().at(-1)).toBe('1 background task still running');
+          await feed(liveTasks(0));
+          expect(iterator.close).toHaveBeenCalled();
+          await end();
+          await sent;
+        });
+
+        it("puts a project's permission back when the user keeps it, and the session goes on", async () => {
+          const { iterator, feed, end, sent } = await idleWithNetworkGrant();
+          await feed(liveTasks(1));
+          mockDialog.showMessageBox.mockResolvedValue({ response: 0 });
+          const restore = vi.fn();
+
+          await service.projectPermissionRevoked('/home/user', 'rule', 'WebFetch(domain:example.com)', restore);
+
+          expect((mockDialog.showMessageBox.mock.calls[0]![1] as { buttons: string[] }).buttons[0]).toBe('Keep the permission');
+          expect(restore).toHaveBeenCalledTimes(1);
+          await feed(liveTasks(0));
+          expect(iterator.close).not.toHaveBeenCalled();
+          await end();
+          await sent;
+        });
+
+        it('takes nothing back when the dialog fails: the change applies once the task has ended', async () => {
+          const { iterator, feed, end, sent } = await idleWithNetworkGrant();
+          await feed(liveTasks(1));
+          mockDialog.showMessageBox.mockRejectedValue(new Error('no dialog'));
+
+          await service.revokeSessionPermission(TEST_CONV_ID, 'net');
+
+          expect(service.getSessionPermissions(TEST_CONV_ID)).toEqual([]);
+          await feed(liveTasks(0));
+          expect(iterator.close).toHaveBeenCalled();
+          await end();
+          await sent;
+        });
+
+        it('says a sandbox switch was kept as it was, for the window to put its switch back', async () => {
+          const session = fedSession();
+          const sent = service.sendMessage(TEST_CONV_ID, 'Hello', '/home/user', undefined, undefined, SANDBOXED);
+          await tick();
+          mockDialog.showMessageBox.mockResolvedValue({ response: 0 });
+
+          const kept = await service.discussionSettingsChanged(TEST_CONV_ID, UNSANDBOXED);
+
+          expect(kept).toBe(true);
+          expect((mockDialog.showMessageBox.mock.calls[0]![1] as { buttons: string[] }).buttons[0]).toBe('Keep it as it was');
+          await session.feed(turnOver);
+          expect(session.iterator.close).not.toHaveBeenCalled();
+          await session.end();
+          await sent;
+        });
+
+it('takes nothing in for a sandbox switched back to what the session runs', async () => {
           const { iterator, end, sent } = await idleWithNetworkGrant();
 
           await service.discussionSettingsChanged(TEST_CONV_ID, SANDBOXED);

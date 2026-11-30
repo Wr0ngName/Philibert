@@ -32,7 +32,7 @@ beforeEach(() => {
     platform: 'linux',
     conversation: { sandboxChoices },
     // A sandbox switched reaches the running session (conversations.setCurrentSettings).
-    claude: { discussionSettingsChanged: async () => undefined },
+    claude: { discussionSettingsChanged: async () => false },
   };
   useSettingsStore().config.workingDirectory = PROJECT;
   useConversationsStore().currentConversationId = 'conv-1';

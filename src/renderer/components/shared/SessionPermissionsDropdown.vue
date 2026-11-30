@@ -267,10 +267,10 @@ async function revokePermission(permissionId: string): Promise<void> {
   }
 }
 
-/** A removal that failed, said in the discussion's error toast as any failure there is. */
+/** A removal that failed — or the putting back of one kept — said in the discussion's error toast as any failure there is. */
 function revokeFailed(err: unknown): void {
   const conversationId = conversationsStore.currentConversationId;
-  if (conversationId) chatStore.setError(conversationId, `Could not remove the permission: ${userMessage(err)}`);
+  if (conversationId) chatStore.setError(conversationId, `The permission change failed: ${userMessage(err)}`);
 }
 
 /**

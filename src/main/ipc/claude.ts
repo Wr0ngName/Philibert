@@ -543,7 +543,7 @@ export function setupClaudeIPC(claudeService: ClaudeCodeService): void {
       ensureService(claudeService, 'ClaudeCodeService');
       validateString(conversationId, 'Conversation ID');
       validateDiscussionSettings(settings);
-      await claudeService.discussionSettingsChanged(conversationId, settings);
+      return await claudeService.discussionSettingsChanged(conversationId, settings);
     } catch (error) {
       logger.error('Failed to apply the discussion settings to its session', { error, conversationId });
       throw new IpcError(formatErrorMessage('Failed to apply the discussion settings', error), IPC_CHANNELS.CLAUDE_DISCUSSION_SETTINGS_CHANGED, ERROR_CODES.CLAUDE_PERMISSION_FAILED, error);

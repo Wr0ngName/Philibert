@@ -282,7 +282,7 @@ export function setupIPC(
     setupConfigIPC(configService, getMainWindow, () => claudeService.settingsChanged());
     setupSandboxIPC();
     setupMcpIPC(mcpService, claudeService, getMainWindow);
-    setupProjectPermissionsIPC(projectPermissionService, (project, kind, value) => claudeService.projectPermissionRevoked(project, kind, value));
+    setupProjectPermissionsIPC(projectPermissionService, (project, kind, value, restore) => claudeService.projectPermissionRevoked(project, kind, value, restore));
     const stopSessionsWatch = setupClaudeSessionsIPC(getMainWindow, conversationService);
     setupConversationIPC(conversationService, claudeService, notificationService, configService);
     setupUpdateIPC(updateService);

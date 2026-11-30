@@ -235,6 +235,16 @@ export const RESUME_AUTH_FAILED_NOTICE =
   "Could not resume this discussion's Claude session: authentication failed. Check that you are signed in, " +
   'then send again. The session is kept, with the whole discussion.';
 
+/**
+ * The first answer of the dialog asking when to apply a permissions change
+ * (requestRestart): not to make it after all. `undo` puts back what the
+ * change took.
+ */
+interface KeepChange {
+  label: string;
+  undo: () => void | Promise<void>;
+}
+
 interface SessionInstance {
   conversationId: string;
   query: Query;
@@ -683,7 +693,14 @@ export class ClaudeCodeService {
       ...(directories.length > 0 ? [`directory revoked: ${directories.join(', ')}`] : []),
       ...(hosts.length > 0 ? [`network access revoked: ${hosts.join(', ')}`] : []),
     ];
-    if (taken.length > 0) await this.requestRestart(conversationId, taken.join('; '), true);
+    if (taken.length === 0) return;
+    await this.requestRestart(conversationId, taken.join('; '), true, {
+      label: removed.length > 1 ? 'Keep the permissions' : 'Keep the permission',
+      undo: async () => {
+        this.sessionPermissionCache.restore(conversationId, removed);
+        if (removed.some((e) => e.kind === 'rule')) await this.syncSessionGrants(conversationId);
+      },
+    });
   }
 
   /**
@@ -691,12 +708,18 @@ export class ClaudeCodeService {
    * still in the memory of its running discussions' Claude Code
    * (networkRestartReason), which start again before their next message.
    */
-  async projectPermissionRevoked(workingDirectory: string, kind: ProjectPermissionEntry['kind'], value: string): Promise<void> {
+  async projectPermissionRevoked(
+    workingDirectory: string,
+    kind: ProjectPermissionEntry['kind'],
+    value: string,
+    restore: () => void,
+  ): Promise<void> {
     if (kind !== 'rule' || !isNetworkRuleText(value)) return;
-    for (const [conversationId, session] of this.activeSessions) {
-      if (session.workingDirectory === workingDirectory) {
-        await this.requestRestart(conversationId, `project network access revoked: ${value}`, true);
-      }
+    const keep = { label: 'Keep the permission', undo: restore };
+    for (const [conversationId, session] of [...this.activeSessions]) {
+      // Kept: back in the file, nothing more to take in elsewhere.
+      if (session.workingDirectory === workingDirectory
+        && await this.requestRestart(conversationId, `project network access revoked: ${value}`, true, keep)) return;
     }
   }
 
@@ -710,12 +733,30 @@ export class ClaudeCodeService {
    * apply now, or apply once it has ended. Until then the window shows the
    * change pending (CLAUDE_PERMISSIONS_PENDING).
    */
-  private async requestRestart(conversationId: string, reason: string, ask: boolean): Promise<void> {
+  private async requestRestart(
+    conversationId: string,
+    reason: string,
+    ask: boolean,
+    keep?: KeepChange,
+  ): Promise<boolean> {
     const session = this.activeSessions.get(conversationId);
-    if (!session) return;
+    if (!session) return false;
+    const before = session.restartForPermissions;
     session.restartForPermissions = reason;
     logger.info('Permissions change takes a new start of the session', { conversationId, reason, ask });
-    await this.applyPendingRestart(conversationId, ask);
+    if (await this.applyPendingRestart(conversationId, ask, false, keep?.label) !== 'kept') return false;
+
+    // Kept: the change is undone, and what was pending before it still is.
+    logger.info('Permissions change kept from the session: undone', { conversationId, reason });
+    session.restartForPermissions = before;
+    session.askedForRestart = false;
+    await keep!.undo();
+    this.send(
+      IPC_CHANNELS.CLAUDE_PERMISSIONS_PENDING,
+      conversationId,
+      before ? describeRunningWork(this.runningWorkOf(conversationId)) : null,
+    );
+    return true;
   }
 
   /**
@@ -731,8 +772,18 @@ export class ClaudeCodeService {
     };
   }
 
-  /** End the session for its pending permissions change, now if nothing runs: see requestRestart. */
-  private async applyPendingRestart(conversationId: string, ask: boolean, sending = false): Promise<void> {
+  /**
+   * End the session for its pending permissions change, now if nothing runs:
+   * see requestRestart. `keepLabel`: the dialog's first answer, undoing the
+   * change — which closing the dialog gives too, as closing never applies a
+   * change. 'kept' when the user picked it.
+   */
+  private async applyPendingRestart(
+    conversationId: string,
+    ask: boolean,
+    sending = false,
+    keepLabel?: string,
+  ): Promise<'kept' | undefined> {
     const session = this.activeSessions.get(conversationId);
     if (!session?.restartForPermissions) return;
     const running = describeRunningWork(this.runningWorkOf(conversationId, sending));
@@ -746,12 +797,14 @@ export class ClaudeCodeService {
     const window = this.getMainWindow();
     if (!window) return;
     const them = running.includes(' and ') || !running.startsWith('1 ') ? 'them' : 'it';
-    let response = 0;
+    const buttons = [...(keepLabel ? [keepLabel] : []), 'Apply when done', 'Stop and apply now'];
+    // A dialog that failed takes nothing back: the change applies when done.
+    let response = buttons.indexOf('Apply when done');
     try {
       ({ response } = await dialog.showMessageBox(window, {
         type: 'warning',
-        buttons: ['Apply when done', 'Stop and apply now'],
-        defaultId: 0,
+        buttons,
+        defaultId: buttons.indexOf('Apply when done'),
         cancelId: 0,
         title: 'Work still in progress',
         message: 'Apply the permission change now?',
@@ -761,7 +814,11 @@ export class ClaudeCodeService {
     } catch (error) {
       logger.error('Permissions change confirmation dialog failed', { conversationId, error });
     }
-    if (response === 1 && this.activeSessions.get(conversationId) === session) this.endForPermissions(conversationId, true);
+    if (keepLabel && response === 0) return 'kept';
+    if (buttons[response] === 'Stop and apply now' && this.activeSessions.get(conversationId) === session) {
+      this.endForPermissions(conversationId, true);
+    }
+    return undefined;
   }
 
   /** The window's "Stop and apply now", on a pending change: ends the session, its work with it. */
@@ -784,10 +841,16 @@ export class ClaudeCodeService {
    * from the one its session runs takes a new start (requestRestart), asked
    * about when work runs.
    */
-  async discussionSettingsChanged(conversationId: string, settings: DiscussionSettings): Promise<void> {
+  async discussionSettingsChanged(conversationId: string, settings: DiscussionSettings): Promise<boolean> {
     const session = this.activeSessions.get(conversationId);
-    if (!session || session.startKey === await this.startKeyFor(settings.sandboxed, session.workingDirectory)) return;
-    await this.requestRestart(conversationId, `sandbox or folders changed: ${settings.sandboxed ? 'sandboxed' : 'not sandboxed'}`, true);
+    if (!session || session.startKey === await this.startKeyFor(settings.sandboxed, session.workingDirectory)) return false;
+    // Kept: the window puts its switch back (conversations.setCurrentSettings).
+    return this.requestRestart(
+      conversationId,
+      `sandbox or folders changed: ${settings.sandboxed ? 'sandboxed' : 'not sandboxed'}`,
+      true,
+      { label: 'Keep it as it was', undo: () => undefined },
+    );
   }
 
   /**
@@ -1399,7 +1462,7 @@ export class ClaudeCodeService {
       {
         sync: () => this.syncSessionGrants(conversationId),
         sandboxed: () => settings.sandboxed,
-        restartWhenIdle: (reason) => this.requestRestart(conversationId, reason, false),
+        restartWhenIdle: async (reason) => { await this.requestRestart(conversationId, reason, false); },
       },
     );
     // Its network asks expire once no command is left that could be waiting on them.

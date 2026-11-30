@@ -198,6 +198,20 @@ export class SessionPermissionCache {
 	}
 
 	/**
+	 * Put back entries `revokePermission` or `clearConversation` took away:
+	 * the user kept them after all (ClaudeCodeService.withdrawFromSession).
+	 * In the order they were granted; one already there is not added twice.
+	 */
+	restore(conversationId: string, entries: SessionPermissionEntry[]): void {
+		const current = this.cache.get(conversationId) ?? [];
+		const back = entries.filter((e) => !current.some((c) => c.id === e.id));
+		if (back.length === 0) return;
+		this.cache.set(conversationId, [...current, ...back].sort((a, b) => a.grantedAt - b.grantedAt));
+		logger.info('Session permissions kept: put back', { conversationId, count: back.length });
+		this.notifyChange(conversationId);
+	}
+
+	/**
 	 * Get all permissions for a conversation.
 	 * Returns empty array for unknown conversations.
 	 */

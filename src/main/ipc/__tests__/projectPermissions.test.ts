@@ -65,6 +65,16 @@ describe('project permissions IPC', () => {
     ).resolves.toEqual([]);
   });
 
+  it('returns the list as it is once the running discussions are told — a permission kept is back in it', async () => {
+    const onRevoked = vi.fn(async (_project: string, _kind: string, _value: string, restore: () => void) => { restore(); });
+    setupProjectPermissionsIPC(new ProjectPermissionService(), onRevoked);
+
+    await expect(
+      invoke(IPC_CHANNELS.CLAUDE_REVOKE_PROJECT_PERMISSION, projectDir, 'rule', 'Write')
+    ).resolves.toEqual([{ kind: 'rule', value: 'Write', toolName: 'Write', source: 'local' }]);
+    expect(onRevoked).toHaveBeenCalledWith(projectDir, 'rule', 'Write', expect.any(Function));
+  });
+
   it('rejects an unknown entry kind without touching the file', async () => {
     await expect(
       invoke(IPC_CHANNELS.CLAUDE_REVOKE_PROJECT_PERMISSION, projectDir, 'mode', 'Write')

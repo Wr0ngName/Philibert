@@ -256,8 +256,12 @@ export interface ElectronAPI {
     onPermissionsPending: (callback: (conversationId: string, waitingFor: string | null) => void) => () => void;
     /** Apply a discussion's pending permissions change now, stopping what runs in it. */
     applyPermissionsNow: (conversationId: string) => Promise<void>;
-    /** A discussion's settings changed: its session starts again if its sandbox differs. */
-    discussionSettingsChanged: (conversationId: string, settings: DiscussionSettings) => Promise<void>;
+    /**
+     * A discussion's settings changed: its session starts again if its
+     * sandbox differs. True when the user, asked as work ran, kept it as it
+     * was: the window puts its switch back.
+     */
+    discussionSettingsChanged: (conversationId: string, settings: DiscussionSettings) => Promise<boolean>;
     /** Listen for session permission changes */
     onSessionPermissionsChanged: (callback: (conversationId: string, permissions: SessionPermissionEntry[]) => void) => () => void;
     /** Allow rules and directories from the project's settings files */

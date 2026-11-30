@@ -1886,7 +1886,8 @@ export const useConversationsStore = defineStore('conversations', () => {
   async function setCurrentSettings(change: Partial<DiscussionSettings>): Promise<void> {
     const id = currentConversationId.value;
     if (id) {
-      discussionSettings.value.set(id, { ...settingsOf(id), ...change });
+      const before = settingsOf(id);
+      discussionSettings.value.set(id, { ...before, ...change });
       // The edit mode reaches a running session at once — while an approval
       // waits too — not at the next message only.
       if (change.editWithoutAsking !== undefined) {
@@ -1895,11 +1896,14 @@ export const useConversationsStore = defineStore('conversations', () => {
         });
       }
       // A sandbox switched reaches the running session now: it starts again
-      // as soon as nothing runs in it, the user asked if something does.
+      // as soon as nothing runs in it, the user asked if something does —
+      // who may keep it as it was: the switch goes back.
       if (change.sandboxed !== undefined) {
-        await window.electron.claude.discussionSettingsChanged(id, { ...settingsOf(id) }).catch((err: unknown) => {
+        const kept = await window.electron.claude.discussionSettingsChanged(id, { ...settingsOf(id) }).catch((err: unknown) => {
           logger.warn('Failed to apply the sandbox to the running session', { id, error: err });
+          return false;
         });
+        if (kept) discussionSettings.value.set(id, { ...settingsOf(id), sandboxed: before.sandboxed });
       }
       // Saved now, not at the next turn: a restart keeps the choice.
       if (chatStore.messages.length > 0) {

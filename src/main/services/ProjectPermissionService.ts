@@ -139,6 +139,24 @@ export class ProjectPermissionService {
     return this.list(workingDirectory);
   }
 
+  /**
+   * Put an entry `revoke` took back into `.claude/settings.local.json`, at
+   * the end of its list, every other key as it is: the user kept it after
+   * all (ClaudeCodeService.projectPermissionRevoked). Nothing is added
+   * twice.
+   */
+  restore(workingDirectory: string, kind: ProjectPermissionEntry['kind'], value: string): void {
+    const filePath = getLocalSettingsPath(workingDirectory);
+    const settings = readJsonFile<RawSettings>(filePath);
+    const key = KEY_BY_KIND[kind];
+    const current = this.toStrings(settings.permissions?.[key]);
+    if (current.includes(value)) return;
+
+    settings.permissions = { ...settings.permissions, [key]: [...current, value] };
+    writeJsonFile(filePath, settings);
+    logger.info('Project permission kept: put back', { workingDirectory, kind, value });
+  }
+
   private readEntries(filePath: string, source: ProjectPermissionSource): ProjectPermissionEntry[] {
     const permissions = readJsonFile<RawSettings>(filePath).permissions;
 

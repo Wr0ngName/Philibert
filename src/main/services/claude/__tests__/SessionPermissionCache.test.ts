@@ -236,6 +236,36 @@ describe('SessionPermissionCache', () => {
     });
   });
 
+  describe('restore', () => {
+    it('puts back what was taken away, in the order it was granted, and tells the listener', () => {
+      cache.addRule('c1', 'Bash', 'ls');
+      cache.addRule('c1', 'WebFetch');
+      const [first, second] = cache.getPermissions('c1');
+      first.grantedAt = 1;
+      second.grantedAt = 2;
+      cache.revokePermission('c1', first.id);
+      const onChange = vi.fn();
+      cache.onPermissionsChanged(onChange);
+
+      cache.restore('c1', [first]);
+
+      expect(cache.getPermissions('c1').map((e) => e.id)).toEqual([first.id, second.id]);
+      expect(onChange).toHaveBeenCalledWith('c1', cache.getPermissions('c1'));
+    });
+
+    it('adds nothing twice, and says nothing when nothing came back', () => {
+      cache.addRule('c1', 'WebFetch');
+      const [entry] = cache.getPermissions('c1');
+      const onChange = vi.fn();
+      cache.onPermissionsChanged(onChange);
+
+      cache.restore('c1', [entry]);
+
+      expect(cache.getPermissions('c1')).toHaveLength(1);
+      expect(onChange).not.toHaveBeenCalled();
+    });
+  });
+
   describe('clearConversation', () => {
     it('returns every entry taken away and tells the listener', () => {
       cache.addRule('c1', 'Bash');

@@ -149,6 +149,21 @@ describe('revoke', () => {
   });
 });
 
+describe('restore', () => {
+  it('puts a revoked rule back at the end of its list, every other key as it was, and only once', () => {
+    writeSettings('settings.local.json', { enabledMcpjsonServers: ['docs'], permissions: { allow: ['Write'] } });
+    fs.chmodSync(settingsPath('settings.local.json'), 0o444);
+
+    service.restore(projectDir, 'rule', 'WebFetch(domain:example.com)');
+    service.restore(projectDir, 'rule', 'WebFetch(domain:example.com)');
+
+    expect(readLocalSettings()).toEqual({
+      enabledMcpjsonServers: ['docs'],
+      permissions: { allow: ['Write', 'WebFetch(domain:example.com)'] },
+    });
+  });
+});
+
 describe('wholeToolGrants', () => {
   let userSettings: string;
 
