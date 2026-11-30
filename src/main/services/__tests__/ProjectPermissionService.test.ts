@@ -114,10 +114,14 @@ describe('revoke', () => {
   it('removes a rule from a read-only file, as Claude Code leaves it after a sandboxed command', () => {
     writeSettings('settings.local.json', { permissions: { allow: ['WebFetch(domain:example.com)', 'Write'] } });
     fs.chmodSync(settingsPath('settings.local.json'), 0o444);
+    const old = fs.statSync(settingsPath('settings.local.json')).ino;
 
     service.revoke(projectDir, 'rule', 'WebFetch(domain:example.com)');
 
     expect(readLocalSettings()).toEqual({ permissions: { allow: ['Write'] } });
+    // A new file put in place, not the old one written over — which root (as
+    // in CI) could do, but the user Claude Code left it read-only to cannot.
+    expect(fs.statSync(settingsPath('settings.local.json')).ino).not.toBe(old);
     expect(fs.statSync(settingsPath('settings.local.json')).mode & 0o777).toBe(0o444);
     expect(fs.readdirSync(path.join(projectDir, '.claude'))).toEqual(['settings.local.json']);
   });

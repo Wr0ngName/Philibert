@@ -94,14 +94,18 @@ describe('replaceFileSync', () => {
     expect(fs.readdirSync(dir)).toEqual(['f.json']);
   });
 
-  it('replaces a read-only file, which writing over it would be refused', () => {
+  // Writing over a read-only file is refused, except to root (as in CI):
+  // what holds for anyone is that the file is a new one renamed into place,
+  // not the old one written over — its inode tells.
+  it('replaces a read-only file with a new one, not writing over it', () => {
     fs.writeFileSync(file, 'old');
     fs.chmodSync(file, 0o444);
-    expect(() => fs.writeFileSync(file, 'x')).toThrow(/EACCES/);
+    const old = fs.statSync(file).ino;
 
     replaceFileSync(file, 'new');
 
     expect(fs.readFileSync(file, 'utf-8')).toBe('new');
+    expect(fs.statSync(file).ino).not.toBe(old);
     expect(fs.statSync(file).mode & 0o777).toBe(0o444);
   });
 
