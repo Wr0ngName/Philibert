@@ -209,7 +209,7 @@ function sessionSentence(perm: SessionPermissionEntry): string {
  * directories that came with it — is "inactive": not given to the session
  * (entryInForce). A shell rule otherwise reaches inside the sandbox while
  * the discussion runs in it ("sandboxed"), anywhere while it does not
- * ("unrestricted"). Null for any other grant: the sandbox does not confine it.
+ * ("not sandboxed"). Null for any other grant: the sandbox does not confine it.
  */
 function shellReach(perm: SessionPermissionEntry): { label: string; title: string; tone: string } | null {
   if (!sandboxed.value && perm.sandboxed) {
@@ -221,9 +221,9 @@ function shellReach(perm: SessionPermissionEntry): { label: string; title: strin
   }
   if (perm.kind !== 'rule' || !SHELL_TOOLS.has(perm.toolName)) return null;
   if (sandboxed.value) {
-    return { label: 'in the sandbox', title: SANDBOXED_SHELL_SUMMARY, tone: 'bg-emerald-100 text-emerald-800 dark:bg-emerald-900/40 dark:text-emerald-300' };
+    return { label: 'sandboxed', title: SANDBOXED_SHELL_SUMMARY, tone: 'bg-emerald-100 text-emerald-800 dark:bg-emerald-900/40 dark:text-emerald-300' };
   }
-  return { label: 'anywhere', title: UNSANDBOXED_SHELL_SUMMARY, tone: 'bg-red-100 text-red-800 dark:bg-red-900/40 dark:text-red-300' };
+  return { label: 'not sandboxed', title: UNSANDBOXED_SHELL_SUMMARY, tone: 'bg-red-100 text-red-800 dark:bg-red-900/40 dark:text-red-300' };
 }
 
 /** Settings → Project: this project's tools and what it allows without asking. */

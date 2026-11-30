@@ -198,7 +198,7 @@ describe('SessionPermissionsDropdown sandbox', () => {
     const wrapper = await mountOpen();
 
     expect(wrapper.get('[data-testid="sandbox-toggle"]').attributes('aria-checked')).toBe('true');
-    expect(reaches(wrapper)).toEqual(['in the sandbox', 'in the sandbox']);
+    expect(reaches(wrapper)).toEqual(['sandboxed', 'sandboxed']);
     expect(wrapper.get('[data-testid="permissions-shield"]').classes()).not.toContain('text-red-500');
   });
 
@@ -219,7 +219,7 @@ describe('SessionPermissionsDropdown sandbox', () => {
     await wrapper.get('[data-testid="sandbox-toggle"]').trigger('click');
     await flushPromises();
 
-    expect(reaches(wrapper)).toEqual(['stopped', 'anywhere', 'stopped']);
+    expect(reaches(wrapper)).toEqual(['stopped', 'not sandboxed', 'stopped']);
     expect(wrapper.get('[data-testid="permissions-shield"]').classes()).toContain('text-red-500');
     expect(wrapper.get('[data-testid="permissions-shield"]').attributes('title')).toContain('Some Bash/PowerShell commands run unasked, outside the sandbox');
   });
