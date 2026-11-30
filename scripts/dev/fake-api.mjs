@@ -14,6 +14,8 @@
  * `sleep`, which Claude Code never moves there: it ends it at the timeout
  * (exit code 143). `run!: <command>` asks for it to run outside
  * the shell sandbox (`dangerouslyDisableSandbox`), as the model can.
+ * `bg: <command>` has Claude start it in the background from the outset
+ * (`run_in_background`), as the model often does.
  * `write: <path>` has Claude write that file with the Write tool.
  *
  * `agent: <seconds>` has Claude start a background agent that works that
@@ -61,6 +63,8 @@ function replyText(request) {
  * anything else came after, the call is behind.
  */
 function askedCommand(request) {
+  const background = lastAsked(request, /^bg: (.+)$/m);
+  if (background) return { id: `toolu_fake_${Date.now()}`, name: 'Bash', input: { command: background[1], description: `Run ${background[1]}`, run_in_background: true } };
   const asked = lastAsked(request, /^run(!)?(?: (\d+))?: (.+)$/m);
   if (!asked) return null;
   const input = { command: asked[3], description: `Run ${asked[3]}`, timeout: Number(asked[2] ?? 600000) };
