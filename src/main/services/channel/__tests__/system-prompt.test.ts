@@ -61,6 +61,8 @@ import type { SystemPromptChoice } from '../../../../shared/system-prompt';
 import { ChannelSession } from '../ChannelSession';
 
 const CONVERSATION = 'conversation-1';
+/** Where the session copies the terminal's output (ChannelSession). */
+const PTY_LOG = path.join(os.tmpdir(), `philibert-pty-${CONVERSATION}.log`);
 let root: string;
 let session: ChannelSession | null = null;
 
@@ -76,6 +78,7 @@ afterEach(async () => {
   session = null;
   vi.useRealTimers();
   fs.rmSync(root, { recursive: true, force: true });
+  fs.rmSync(PTY_LOG, { force: true });
 });
 
 /** The CLI's arguments for a session started with the choice. */
@@ -189,5 +192,19 @@ describe('a channel session starts the CLI', () => {
 
     expect(args).toContain('--system-prompt-file');
     expect(fs.readFileSync(promptFile(), 'utf-8')).toBe('');
+  });
+});
+
+describe("the copy of the terminal's output", () => {
+  it('is closed once the session stops, so nothing writes the file after', async () => {
+    const ended = vi.spyOn(fs.WriteStream.prototype, 'end');
+    await startWith({ claudeCodePrompt: true, instructions: '' });
+
+    await session!.stop();
+
+    const logs = ended.mock.contexts.filter((stream) => (stream as fs.WriteStream).path === PTY_LOG) as fs.WriteStream[];
+    expect(logs).toHaveLength(1);
+    expect(logs[0]!.closed).toBe(true);
+    ended.mockRestore();
   });
 });

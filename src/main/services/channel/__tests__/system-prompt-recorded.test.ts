@@ -115,6 +115,8 @@ import ClaudeCodeService from '../../ClaudeCodeService';
 import ConfigService from '../../ConfigService';
 
 const CONVERSATION = 'conversation-1';
+/** Where the session copies the terminal's output (ChannelSession). */
+const PTY_LOG = path.join(os.tmpdir(), `philibert-pty-${CONVERSATION}.log`);
 const FRENCH: SystemPromptChoice = { claudeCodePrompt: false, instructions: 'Answer in French.' };
 
 let root: string;
@@ -149,6 +151,7 @@ beforeEach(async () => {
 afterEach(async () => {
   await service.abortAll();
   fs.rmSync(root, { recursive: true, force: true });
+  fs.rmSync(PTY_LOG, { force: true });
 });
 
 describe('what the renderer is told the CLI recorded for a channel discussion', () => {

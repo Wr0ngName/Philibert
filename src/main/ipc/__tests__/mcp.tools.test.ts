@@ -35,7 +35,7 @@ vi.mock('electron', () => ({
     decryptString: (buffer: Buffer) => buffer.toString().slice('encrypted:'.length),
   },
   app: {
-    getPath: () => path.join(os.tmpdir(), 'philibert-mcp-ipc-userdata'),
+    getPath: () => USER_DATA,
     getAppPath: () => path.join(os.tmpdir(), 'philibert-mcp-ipc-app'),
     isPackaged: false,
   },
@@ -69,6 +69,8 @@ import NotificationService from '../../services/NotificationService';
 import { setupMcpIPC } from '../mcp';
 
 const PROJECT = path.join(os.tmpdir(), 'philibert-mcp-ipc-project');
+/** Electron's userData folder, where the app checks a project's tools. */
+const USER_DATA = path.join(os.tmpdir(), 'philibert-mcp-ipc-userdata');
 
 let configDir: string;
 let savedConfigDir: string | undefined;
@@ -116,7 +118,7 @@ beforeEach(async () => {
 afterEach(() => {
   if (savedConfigDir === undefined) delete process.env.CLAUDE_CONFIG_DIR;
   else process.env.CLAUDE_CONFIG_DIR = savedConfigDir;
-  fs.rmSync(configDir, { recursive: true, force: true });
+  for (const dir of [configDir, PROJECT, USER_DATA]) fs.rmSync(dir, { recursive: true, force: true });
 });
 
 describe('the tools every project has', () => {

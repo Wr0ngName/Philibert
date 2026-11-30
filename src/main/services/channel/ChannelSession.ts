@@ -202,6 +202,8 @@ export class ChannelSession {
   private onSessionId?: ChannelSessionIdCallback;
 
   private ptyProcess: IPty | null = null;
+  /** The terminal's output, copied to a file in the temp folder; closed when the process ends. */
+  private ptyLog: fs.WriteStream | null = null;
   private running = false;
   private startupDialogsAccepted = 0;
   private fatalErrorEmitted = false;
@@ -371,10 +373,11 @@ export class ChannelSession {
 
     const ptyLogPath = path.join(os.tmpdir(), `philibert-pty-${this.conversationId}.log`);
     const ptyLogStream = fs.createWriteStream(ptyLogPath, { flags: 'a' });
+    this.ptyLog = ptyLogStream;
     logger.info('PTY output will be logged to', { path: ptyLogPath });
 
     this.ptyProcess.onData((data: string) => {
-      ptyLogStream.write(data);
+      if (!ptyLogStream.writableEnded) ptyLogStream.write(data);
       buffer += data;
       const clean = stripAnsi(buffer);
 
@@ -628,6 +631,18 @@ export class ChannelSession {
       }
 
       this.ptyProcess = null;
+      void this.closePtyLog();
+    });
+  }
+
+  /** Close the copy of the terminal's output, once what was written is flushed. */
+  private closePtyLog(): Promise<void> {
+    const log = this.ptyLog;
+    this.ptyLog = null;
+    if (!log || log.closed) return Promise.resolve();
+    return new Promise((resolve) => {
+      log.once('close', () => resolve());
+      log.end();
     });
   }
 
@@ -644,7 +659,10 @@ export class ChannelSession {
       this.sessionIdTimer = null;
     }
 
-    if (!this.ptyProcess) return true;
+    if (!this.ptyProcess) {
+      await this.closePtyLog();
+      return true;
+    }
 
     const pid = this.ptyProcess.pid;
     logger.info('Stopping Claude Code channel session', {
@@ -679,6 +697,7 @@ export class ChannelSession {
     });
 
     this.ptyProcess = null;
+    await this.closePtyLog();
     return exited;
   }
 
