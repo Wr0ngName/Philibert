@@ -2,14 +2,15 @@
  * What an approval card's option says it allows, written from exactly what
  * it grants: the permission updates the answer will carry
  * (claude/PermissionManager.optionUpdates) — and what a permission in force
- * allows, as the permissions menu lists it (ruleSentence, folderSentence). Built from the grant, not beside it, so
+ * allows, as the permissions lists name it (ruleItem, folderItem). Built from the grant, not beside it, so
  * an option cannot say less than it does — the card once said "Allow Write
  * (/tmp) this session" and turned on a mode that let `rm` run unasked.
  *
  * "Allow <what> <where>": what, as plain phrases ("any Bash command",
  * "commands starting with "npm test"", "reading files in /tmp"), and a
  * folder added, as such; where, as how far the grant reaches: "in this
- * discussion", "in every discussion of this project", "in every project".
+ * discussion", "in this project" (saved for its discussions), "in every project".
+ * Short: the options are read in a menu, while a command may be waiting.
  */
 
 import type { PermissionUpdate } from '@anthropic-ai/claude-agent-sdk';
@@ -36,7 +37,7 @@ export function comparablePath(path: string): string {
 
 /** How far a grant reaches, as the card says it. */
 export function whereText(scope: PermissionScope): string {
-  return { session: 'in this discussion', project: 'in every discussion of this project', global: 'in every project' }[scope];
+  return { session: 'in this discussion', project: 'in this project', global: 'in every project' }[scope];
 }
 
 type Rule = { toolName: string; ruleContent?: string };
@@ -89,16 +90,16 @@ function rulePhrase(rule: Rule, input?: Record<string, unknown>): string {
     if (tool === 'WebSearch') return 'web searches';
     // Inside the folders Claude may change only: outside them it asks all
     // the same (claude/allowedFolders).
-    if (tool === 'Write') return 'writing files in the folders Claude may change';
-    if (tool === 'Edit') return 'editing files in the folders Claude may change';
-    if (tool === 'NotebookEdit') return 'editing notebooks in the folders Claude may change';
+    if (tool === 'Write') return 'writing files in the allowed folders';
+    if (tool === 'Edit') return 'editing files in the allowed folders';
+    if (tool === 'NotebookEdit') return 'editing notebooks in the allowed folders';
     return tool;
   }
   if (tool === 'WebFetch' && content.startsWith('domain:')) {
     const host = content.slice('domain:'.length);
     return host === '*' || content === ALL_NETWORK_RULE_CONTENT
-      ? 'commands and web fetches to reach any site'
-      : `commands and web fetches to reach ${host}`;
+      ? 'any site'
+      : host;
   }
   if (SHELL_TOOLS.has(tool)) {
     if (typeof input?.command === 'string' && content === input.command.trim()) return 'this exact command';
@@ -152,10 +153,10 @@ function grantsIn(updates: PermissionUpdate[]): { rules: Rule[]; directories: st
   };
 }
 
-/** "any Bash command and reading files in /tmp", "add /tmp to the folders Claude may change": what some grants let through. */
+/** "any Bash command and reading files in /tmp", "add /tmp to the allowed folders": what some grants let through. */
 function grantPhrase(rules: Rule[], directories: string[], input?: Record<string, unknown>): string {
   const what = rulesPhrase(rules, input);
-  const folders = directories.length > 0 ? `add ${foldersPhrase(directories)} to the folders Claude may change` : '';
+  const folders = directories.length > 0 ? `add ${foldersPhrase(directories)} to the allowed folders` : '';
   return what && folders ? `${what}, and ${folders}` : what || folders;
 }
 
@@ -188,12 +189,22 @@ export function grantLabel(updates: PermissionUpdate[], scope: PermissionScope, 
   return sentence.startsWith('add ') ? `${sentence[0].toUpperCase()}${sentence.slice(1)}` : `Allow ${sentence}`;
 }
 
-/** What an allow rule in force lets through, as the permissions menu lists it: the card's sentence for it. */
-export function ruleSentence(rule: Rule, scope: PermissionScope): string {
-  return `Allow ${rulePhrase(rule)} ${whereText(scope)}`;
+/**
+ * A list item: under a heading that says where it is allowed ("Allowed in
+ * this discussion"), so neither "Allow" nor the scope is said again on each
+ * line. A phrase starting with a word is capitalised; a host or a path
+ * ("example.com", "/tmp") is left as written.
+ */
+function listItem(phrase: string): string {
+  return /^[a-z]+ /.test(phrase) ? `${phrase[0].toUpperCase()}${phrase.slice(1)}` : phrase;
 }
 
-/** A folder Claude may change, as the permissions menu lists it. */
-export function folderSentence(folder: string, scope: PermissionScope): string {
-  return `Claude may change files in ${comparablePath(folder)} ${whereText(scope)}`;
+/** What an allow rule in force lets through, as the permissions lists name it: the card's phrase for it. */
+export function ruleItem(rule: Rule): string {
+  return listItem(rulePhrase(rule));
+}
+
+/** A folder Claude may change, as the permissions lists name it. */
+export function folderItem(folder: string): string {
+  return `Changing files in ${comparablePath(folder)}`;
 }

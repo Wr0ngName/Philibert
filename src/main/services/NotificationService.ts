@@ -52,7 +52,7 @@ export class NotificationService {
   async showNetworkRequest(conversationId: string, actionId: string, host: string): Promise<void> {
     const notification = await this.showNotification(
       'Answer soon: network access',
-      `A running command is waiting to reach ${host}, and may give up on its own at any moment.`,
+      `A running command is waiting to reach ${host}.`,
       conversationId,
     );
     if (notification) this.networkRequests.set(actionId, notification);

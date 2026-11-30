@@ -33,6 +33,9 @@ import { useWindowsSandbox } from './useWindowsSandbox';
 
 // Singleton state for IPC listeners - shared across all composable instances
 // This prevents duplicate listener registration when multiple components use this composable
+/** How long a timed-out network ask's card stays, saying so, before it closes. */
+export const TIMED_OUT_CARD_MS = 4000;
+
 let listenersRegistered = false;
 let listenerRefCount = 0;
 /** Scope holding the queue re-check watcher, shared like the listeners. */
@@ -1115,12 +1118,14 @@ export function useClaudeChat() {
     });
 
     // A network ask no command waits on any more: answered "not allowed" by
-    // the main process, its row says so — not answered, not rejected — and
-    // its card goes (the discussion is told why by a system note).
+    // the main process, its row says so — not answered, not rejected. Its
+    // card says "Timed out" a few seconds, for the user to see what just
+    // happened, then closes; the discussion keeps a note of why.
     cleanupActionExpired = window.electron.claude.onActionExpired((conversationId, actionId) => {
       logger.info('Network ask expired', { conversationId, actionId });
       chatStore.updateToolUseStatus(conversationId, actionId, 'expired');
-      chatStore.removePendingAction(conversationId, actionId);
+      chatStore.updateActionStatus(conversationId, actionId, 'expired');
+      setTimeout(() => chatStore.removePendingAction(conversationId, actionId), TIMED_OUT_CARD_MS);
     });
 
     // Handle system notes (compaction, status changes) — rendered as separators

@@ -271,14 +271,14 @@ describe('a shell command card', () => {
   });
 });
 
-const HOST_SESSION = 'Allow commands and web fetches to reach example.com in this discussion';
-const ALL_SESSION = 'Allow commands and web fetches to reach any site in this discussion';
-const ALL_PROJECT = 'Allow commands and web fetches to reach any site in every discussion of this project';
+const HOST_SESSION = 'Allow example.com in this discussion';
+const ALL_SESSION = 'Allow any site in this discussion';
+const ALL_PROJECT = 'Allow any site in this project';
 
 const NETWORK_OPTIONS: PermissionScopeOption[] = [
   { scope: 'session', label: HOST_SESSION },
   { scope: 'session', variant: 'all-network', label: ALL_SESSION },
-  { scope: 'project', label: 'Allow commands and web fetches to reach example.com in every discussion of this project' },
+  { scope: 'project', label: 'Allow example.com in this project' },
   { scope: 'project', variant: 'all-network', label: ALL_PROJECT },
 ];
 
@@ -301,24 +301,45 @@ describe('a network ask from a sandboxed command', () => {
     expect(card.get('[data-testid="network-host-banner"]').text()).toContain('example.com');
   });
 
-  it('says time is short, and how long it has waited, counting on', async () => {
+  it('counts how long it has waited, in its corner, and says nothing more of time', async () => {
     vi.useFakeTimers({ now: 100_000 });
     try {
       const card = mountCard({ ...networkAction(), timestamp: 100_000 - 42_000 });
-      const deadline = () => card.get('[data-testid="network-host-deadline"]').text();
+      const timer = () => card.get('[data-testid="network-timer"]').text();
 
-      expect(deadline()).toBe('Answer soon: it may give up on its own at any moment. Waiting for 42 s.');
+      expect(timer()).toBe('0:42');
       await vi.advanceTimersByTimeAsync(20_000);
-      expect(deadline()).toContain('Waiting for 1 min 2 s.');
+      expect(timer()).toBe('1:02');
+      expect(card.get('[data-testid="network-host-banner"]').text()).toBe('A running command wants to connect to example.com.');
     } finally {
       vi.useRealTimers();
     }
   });
 
-  it('says nothing of time on an ask that is not a network one', () => {
+  it('says it timed out once expired, with no answer left to give, nor a key to give one', async () => {
+    const card = mountCard(networkAction());
+    await (await option(card, ALL_SESSION)).trigger('click');
+    expect(overWindow().find('[data-testid="broad-grant-confirm"]').exists()).toBe(true);
+
+    await card.setProps({ action: { ...networkAction(), status: 'expired' } });
+
+    expect(card.get('[data-testid="network-timer"]').text()).toBe('Timed out');
+    expect(card.get('[data-testid="network-host-banner"]').text()).toContain('example.com was not allowed');
+    expect(card.find('[data-testid="action-allow"]').exists()).toBe(false);
+    expect(card.find('[data-testid="action-deny"]').exists()).toBe(false);
+    // The confirming dialog it had open goes with the answers.
+    expect(overWindow().find('[data-testid="broad-grant-confirm"]').exists()).toBe(false);
+    (card.element as HTMLElement).focus();
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', cancelable: true }));
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', cancelable: true }));
+    expect(card.emitted('approve')).toBeUndefined();
+    expect(card.emitted('reject')).toBeUndefined();
+  });
+
+  it('has no counter on an ask that is not a network one', () => {
     const card = mountCard(bashAction({ sandboxed: true }));
 
-    expect(card.find('[data-testid="network-host-deadline"]').exists()).toBe(false);
+    expect(card.find('[data-testid="network-timer"]').exists()).toBe(false);
   });
 
   it('allows the host at one click', async () => {

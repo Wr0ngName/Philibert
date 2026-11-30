@@ -141,12 +141,12 @@ describe('NotificationService', () => {
   });
 
   describe('a network ask', () => {
-    it('says time is short: the command waiting may give up at any moment', async () => {
+    it('says to answer soon: a running command is waiting', async () => {
       await service.showNetworkRequest('conv-1', 'act-1', 'pypi.org');
 
       expect(MockNotificationClass).toHaveBeenCalledWith({
         title: 'Answer soon: network access',
-        body: 'A running command is waiting to reach pypi.org, and may give up on its own at any moment.',
+        body: 'A running command is waiting to reach pypi.org.',
       });
       expect(mockNotificationInstance.show).toHaveBeenCalled();
     });

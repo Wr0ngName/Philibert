@@ -77,9 +77,12 @@ describe('SessionPermissionsDropdown project permissions', () => {
     expect(wrapper.find('[data-testid="project-permissions-heading"]').exists()).toBe(true);
     const rows = wrapper.findAll('[data-testid="project-permission"]');
     // Each in the approval card's sentence for it.
+    // Named by the heading — "Allowed in project project" — not on each line again.
+    expect(wrapper.get('[data-testid="session-permissions-heading"]').text()).toBe('Allowed in this discussion');
+    expect(wrapper.get('[data-testid="project-permissions-heading"]').text()).toBe('Allowed in project project');
     expect(rows.map(r => r.text())).toEqual([
-      expect.stringContaining('Allow the command "npm test" in every discussion of this project'),
-      expect.stringContaining('Allow writing files in the folders Claude may change in every discussion of this project'),
+      expect.stringMatching(/^The command "npm test"\.claude\/settings\.local\.json/),
+      expect.stringMatching(/^Writing files in the allowed folders\.claude\/settings\.json/),
     ]);
     expect(rows[1].text()).toContain('shared, read-only');
   });

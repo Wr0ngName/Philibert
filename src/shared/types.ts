@@ -349,10 +349,12 @@ export type ActionType = 'file-edit' | 'file-create' | 'file-delete' | 'bash-com
  * - pending: Waiting for user approval
  * - approved: User has approved the action
  * - rejected: User has rejected the action
+ * - expired: Not answered while it could still matter (a network ask whose
+ *   command finished): its card says "Timed out", then closes
  * - executed: Action has been successfully executed
  * - failed: Action execution failed
  */
-export type ActionStatus = 'pending' | 'approved' | 'rejected' | 'executed' | 'failed';
+export type ActionStatus = 'pending' | 'approved' | 'rejected' | 'expired' | 'executed' | 'failed';
 
 /**
  * Details for editing an existing file

@@ -1,6 +1,6 @@
 import { describe, it, expect } from 'vitest';
 
-import { folderSentence, ruleSentence } from '../grant-label';
+import { folderItem, ruleItem } from '../grant-label';
 import { cliRuleString, entryInForce, normalizeSessionEntry } from '../session-permissions';
 import type { SessionPermissionEntry } from '../types';
 
@@ -64,17 +64,16 @@ describe('entryInForce', () => {
   });
 });
 
-describe('a permission in force, in the approval card\'s sentence for it', () => {
-  it('names each kind', () => {
-    expect(ruleSentence({ toolName: 'Bash', ruleContent: 'ls' }, 'session')).toBe('Allow the command "ls" in this discussion');
-    expect(ruleSentence({ toolName: 'WebSearch' }, 'session')).toBe('Allow web searches in this discussion');
-    expect(folderSentence('/a', 'session')).toBe('Claude may change files in /a in this discussion');
-    expect(ruleSentence({ toolName: 'Bash' }, 'project')).toBe('Allow any Bash command in every discussion of this project');
+describe('a permission in force, as its list names it under the heading of where it is allowed', () => {
+  it('names each kind, saying neither "Allow" nor the scope again', () => {
+    expect(ruleItem({ toolName: 'Bash', ruleContent: 'ls' })).toBe('The command "ls"');
+    expect(ruleItem({ toolName: 'WebSearch' })).toBe('Web searches');
+    expect(ruleItem({ toolName: 'Bash' })).toBe('Any Bash command');
+    expect(folderItem('/a')).toBe('Changing files in /a');
   });
 
-  it('names the rule opening every host as what it does', () => {
-    expect(ruleSentence({ toolName: 'WebFetch', ruleContent: 'domain:*' }, 'session')).toBe('Allow commands and web fetches to reach any site in this discussion');
-    expect(ruleSentence({ toolName: 'WebFetch', ruleContent: 'domain:example.com' }, 'session')).toBe('Allow commands and web fetches to reach example.com in this discussion');
+  it('names the rule opening every host as what it does, and a host as it is written', () => {
+    expect(ruleItem({ toolName: 'WebFetch', ruleContent: 'domain:*' })).toBe('Any site');
+    expect(ruleItem({ toolName: 'WebFetch', ruleContent: 'domain:example.com' })).toBe('example.com');
   });
 });
-

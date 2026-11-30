@@ -17,7 +17,7 @@
  * read-only.
  */
 
-import { folderSentence, ruleSentence } from '@shared/grant-label';
+import { folderItem, ruleItem } from '@shared/grant-label';
 import { leavingSandboxWarning, SANDBOX_NOT_AVAILABLE_CAUTION, SANDBOXED_SHELL_SUMMARY, UNSANDBOXED_SHELL_SUMMARY } from '@shared/sandbox';
 import { entryInForce, FILE_WRITE_TOOL_SET, SHELL_TOOLS } from '@shared/session-permissions';
 import type { ProjectPermissionEntry, SessionPermissionEntry, ToolGrant } from '@shared/types';
@@ -30,8 +30,9 @@ import { useMcpStore } from '../../stores/mcp';
 import { useSettingsStore } from '../../stores/settings';
 import { useUiStore } from '../../stores/ui';
 import { formatTime } from '../../utils/date';
+import { baseName } from '../../utils/path';
 import { logger } from '../../utils/logger';
-import { projectEntrySentence, projectEntrySourceLabel } from '../../utils/project-permissions';
+import { projectEntryItem, projectEntrySourceLabel } from '../../utils/project-permissions';
 import Button from './Button.vue';
 import ToggleSwitch from './ToggleSwitch.vue';
 import TransitionFade from './TransitionFade.vue';
@@ -199,8 +200,11 @@ watch(shieldState, (now, before) => {
 });
 
 /** A permission of the discussion's, in the approval card's sentence for it. */
-function sessionSentence(perm: SessionPermissionEntry): string {
-  return perm.kind === 'rule' ? ruleSentence(perm, 'session') : folderSentence(perm.directory, 'session');
+/** The project the project list belongs to, by its folder's name, for its heading. */
+const projectName = computed((): string => baseName(settingsStore.workingDirectory));
+
+function sessionItem(perm: SessionPermissionEntry): string {
+  return perm.kind === 'rule' ? ruleItem(perm) : folderItem(perm.directory);
 }
 
 /**
@@ -521,14 +525,16 @@ onUnmounted(() => {
           <template v-if="hasSessionPermissions">
             <div
               data-testid="session-permissions-heading"
-              class="px-3 pt-2 pb-1 text-[11px] font-semibold uppercase tracking-wide text-surface-400 dark:text-surface-500"
+              class="px-3 py-1.5 text-xs font-semibold text-surface-800 dark:text-surface-100 bg-surface-100 dark:bg-surface-700/60 border-y border-surface-200 dark:border-surface-600"
             >
-              Session
+              Allowed in this discussion
             </div>
+            <!-- A row's remove button floats over the end of its first line, on
+                 hover or focus: no room is kept for it while it is hidden. -->
             <div
               v-for="perm in permissions"
               :key="perm.id"
-              class="flex items-center gap-2 px-3 py-2 hover:bg-surface-50 dark:hover:bg-surface-700 group"
+              class="relative flex items-center gap-2 px-3 py-2 hover:bg-surface-50 dark:hover:bg-surface-700 group"
             >
               <div class="shrink-0">
                 <span
@@ -537,8 +543,12 @@ onUnmounted(() => {
                 />
               </div>
               <div class="flex-1 min-w-0">
+                <!-- The sentence takes the line; its chip stands at the end of it -->
                 <div class="text-sm text-surface-800 dark:text-surface-200 flex items-start gap-1.5">
-                  <span data-testid="session-permission">{{ sessionSentence(perm) }}</span>
+                  <span
+                    class="flex-1 min-w-0"
+                    data-testid="session-permission"
+                  >{{ sessionItem(perm) }}</span>
                   <span
                     v-if="shellReach(perm)"
                     :class="['shrink-0 text-[10px] font-semibold px-1.5 py-0.5 rounded-sm', shellReach(perm)!.tone]"
@@ -551,7 +561,7 @@ onUnmounted(() => {
                 </div>
               </div>
               <button
-                class="shrink-0 p-1 rounded-sm hover:bg-red-100 dark:hover:bg-red-900/30 text-surface-400 hover:text-red-500 opacity-0 group-hover:opacity-100 transition-opacity"
+                class="absolute right-2 top-1.5 p-1 rounded-sm bg-surface-50 dark:bg-surface-700 hover:bg-red-100 dark:hover:bg-red-900/30 text-surface-400 hover:text-red-500 opacity-0 group-hover:opacity-100 focus-visible:opacity-100 transition-opacity"
                 title="Revoke this permission"
                 @click="revokePermission(perm.id)"
               >
@@ -575,15 +585,15 @@ onUnmounted(() => {
           <template v-if="hasProjectPermissions">
             <div
               data-testid="project-permissions-heading"
-              class="px-3 pt-2 pb-1 text-[11px] font-semibold uppercase tracking-wide text-surface-400 dark:text-surface-500"
+              class="px-3 py-1.5 text-xs font-semibold text-surface-800 dark:text-surface-100 bg-surface-100 dark:bg-surface-700/60 border-y border-surface-200 dark:border-surface-600"
             >
-              Project
+              Allowed in project <span class="font-mono">{{ projectName }}</span>
             </div>
             <div
               v-for="entry in projectPermissions"
               :key="`${entry.source}:${entry.kind}:${entry.value}`"
               data-testid="project-permission"
-              class="flex items-center gap-2 px-3 py-2 hover:bg-surface-50 dark:hover:bg-surface-700 group"
+              class="relative flex items-center gap-2 px-3 py-2 hover:bg-surface-50 dark:hover:bg-surface-700 group"
             >
               <div class="shrink-0">
                 <span
@@ -593,7 +603,7 @@ onUnmounted(() => {
               </div>
               <div class="flex-1 min-w-0">
                 <div class="text-sm text-surface-800 dark:text-surface-200">
-                  {{ projectEntrySentence(entry) }}
+                  {{ projectEntryItem(entry) }}
                 </div>
                 <div class="text-xs text-surface-400 dark:text-surface-500 truncate">
                   {{ projectEntrySourceLabel(entry) }}
@@ -602,7 +612,7 @@ onUnmounted(() => {
               <button
                 v-if="entry.source === 'local'"
                 data-testid="revoke-project-permission"
-                class="shrink-0 p-1 rounded-sm hover:bg-red-100 dark:hover:bg-red-900/30 text-surface-400 hover:text-red-500 opacity-0 group-hover:opacity-100 transition-opacity"
+                class="absolute right-2 top-1.5 p-1 rounded-sm bg-surface-50 dark:bg-surface-700 hover:bg-red-100 dark:hover:bg-red-900/30 text-surface-400 hover:text-red-500 opacity-0 group-hover:opacity-100 focus-visible:opacity-100 transition-opacity"
                 title="Remove from .claude/settings.local.json"
                 @click="revokeProjectPermission(entry)"
               >

@@ -12,7 +12,7 @@
  * folders Claude may change, where it can be seen and taken out.
  */
 
-import { computed, onMounted, onUnmounted, ref } from 'vue';
+import { computed, onMounted, onUnmounted, ref, watch } from 'vue';
 
 import { SANDBOXED_SHELL_SUMMARY, sandboxedWholeShellWarning, UNSANDBOXED_SHELL_SUMMARY, unsandboxedWholeShellWarning } from '@shared/sandbox';
 import type { PendingAction, FileEditDetails, BashCommandDetails, GenericToolDetails, PermissionOptionVariant, PermissionScope, PermissionScopeOption, PermissionContext } from '@shared/types';
@@ -174,7 +174,7 @@ function handleKeydown(event: KeyboardEvent) {
   // The options menu or the confirming dialog has the keys while open (the
   // menu closing on Escape has handled it first), and a focused button its
   // own Enter: Deny focused is not Allow.
-  if (event.defaultPrevented || optionsMenu.value || confirming.value) return;
+  if (event.defaultPrevented || optionsMenu.value || confirming.value || timedOut.value) return;
   if (document.activeElement instanceof HTMLButtonElement) return;
   if (event.key === 'Enter' && !event.shiftKey) {
     event.preventDefault();
@@ -186,16 +186,24 @@ function handleKeydown(event: KeyboardEvent) {
 }
 
 /**
- * How long a network ask has been waiting, shown on its card: the command
- * behind it gives up after its own timeout, which nobody can tell
- * beforehand. The card goes once no command is left waiting (the main
- * process's RunningCommands).
+ * How long a network ask has been waiting, counted in the card's corner: the
+ * command behind it gives up after its own timeout, which nobody can tell
+ * beforehand. Once no command is left waiting (the main process's
+ * RunningCommands) the ask is `expired`: the corner says "Timed out", the
+ * answers go, and the card closes by itself shortly after (useClaudeChat).
  */
 const now = ref(Date.now());
 let ticking: ReturnType<typeof setInterval> | undefined;
+const timedOut = computed((): boolean => props.action.status === 'expired');
 const waitedFor = computed((): string => {
   const seconds = Math.max(0, Math.floor((now.value - props.action.timestamp) / 1000));
-  return seconds < 60 ? `${seconds} s` : `${Math.floor(seconds / 60)} min ${seconds % 60} s`;
+  return `${Math.floor(seconds / 60)}:${String(seconds % 60).padStart(2, '0')}`;
+});
+watch(timedOut, (expired) => {
+  if (!expired) return;
+  clearInterval(ticking);
+  optionsMenu.value = null;
+  confirming.value = null;
 });
 
 onMounted(() => {
@@ -358,6 +366,15 @@ const showInputDescription = computed((): boolean => {
           Enter allows it once, Escape denies it.
         </p>
       </div>
+      <!-- A network ask: how long it has waited, then that it timed out -->
+      <span
+        v-if="action.networkHost"
+        :class="['shrink-0 text-xs font-medium tabular-nums', timedOut
+          ? 'text-surface-500 dark:text-surface-400'
+          : 'text-amber-700 dark:text-amber-300']"
+        role="timer"
+        data-testid="network-timer"
+      >{{ timedOut ? 'Timed out' : waitedFor }}</span>
     </div>
 
     <!-- How a shell command runs: in the sandbox, or anywhere -->
@@ -385,13 +402,13 @@ const showInputDescription = computed((): boolean => {
       class="rounded-lg p-2.5 mb-2 text-xs border bg-amber-50 dark:bg-amber-900/20 border-amber-200 dark:border-amber-800 text-amber-800 dark:text-amber-300"
       data-testid="network-host-banner"
     >
-      <div>A running command wants to connect to <span class="font-mono">{{ action.networkHost }}</span>.</div>
-      <div
-        class="mt-1 font-semibold"
-        data-testid="network-host-deadline"
-      >
-        Answer soon: it may give up on its own at any moment. Waiting for {{ waitedFor }}.
-      </div>
+      <template v-if="timedOut">
+        No answer before the command that asked had finished, so <span class="font-mono">{{ action.networkHost }}</span> was not allowed.
+        A command that tries again will ask again.
+      </template>
+      <template v-else>
+        A running command wants to connect to <span class="font-mono">{{ action.networkHost }}</span>.
+      </template>
     </div>
 
     <!-- Permission context (why this was triggered) -->
@@ -520,8 +537,11 @@ const showInputDescription = computed((): boolean => {
       </template>
     </div>
 
-    <!-- The answers: this once, not, or one of the options below -->
-    <div class="flex gap-2 justify-end items-center flex-wrap">
+    <!-- The answers: this once, not, or one of the options below — none once timed out -->
+    <div
+      v-if="!timedOut"
+      class="flex gap-2 justify-end items-center flex-wrap"
+    >
       <Button
         variant="secondary"
         size="sm"

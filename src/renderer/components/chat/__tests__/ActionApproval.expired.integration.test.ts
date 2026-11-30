@@ -48,7 +48,7 @@ vi.mock('electron', () => ({
 }));
 
 import { IPC_CHANNELS } from '../../../../shared/types';
-import { useClaudeChat } from '../../../composables/useClaudeChat';
+import { TIMED_OUT_CARD_MS, useClaudeChat } from '../../../composables/useClaudeChat';
 import { useChatStore } from '../../../stores/chat';
 import { useConversationsStore } from '../../../stores/conversations';
 
@@ -91,19 +91,30 @@ const ask = (id: string, host: string) => ({
 });
 
 describe('a network ask no command waits on any more', () => {
-  it('has its card taken away, and only its own', async () => {
+  it('has its card say it timed out, then taken away, and only its own', async () => {
     const chat = useChatStore();
     emitIpc(IPC_CHANNELS.CLAUDE_TOOL_USE, CONV, ask('act-pypi', 'pypi.org'));
     emitIpc(IPC_CHANNELS.CLAUDE_TOOL_USE, CONV, ask('act-github', 'github.com'));
     await nextTick();
     expect(chat.pendingActions.map((a) => a.id)).toEqual(['act-pypi', 'act-github']);
 
-    emitIpc(IPC_CHANNELS.CLAUDE_ACTION_EXPIRED, CONV, 'act-pypi');
-    await nextTick();
+    vi.useFakeTimers();
+    try {
+      emitIpc(IPC_CHANNELS.CLAUDE_ACTION_EXPIRED, CONV, 'act-pypi');
+      await nextTick();
 
-    expect(chat.pendingActions.map((a) => a.id)).toEqual(['act-github']);
-    // Its row says it was not answered — not "Done" once the turn ends, nor rejected.
-    const rows = chat.messages.filter((m) => m.toolUse).map((m) => [m.toolUse!.actionId, m.toolUse!.status]);
-    expect(rows).toEqual([['act-pypi', 'expired'], ['act-github', 'pending']]);
+      // Its card stays a moment, timed out, for the user to see what happened.
+      expect(chat.pendingActions.map((a) => [a.id, a.status])).toEqual([['act-pypi', 'expired'], ['act-github', 'pending']]);
+      // Its row says it was not answered — not "Done" once the turn ends, nor rejected.
+      const rows = chat.messages.filter((m) => m.toolUse).map((m) => [m.toolUse!.actionId, m.toolUse!.status]);
+      expect(rows).toEqual([['act-pypi', 'expired'], ['act-github', 'pending']]);
+
+      vi.advanceTimersByTime(TIMED_OUT_CARD_MS - 1);
+      expect(chat.pendingActions).toHaveLength(2);
+      vi.advanceTimersByTime(1);
+      expect(chat.pendingActions.map((a) => a.id)).toEqual(['act-github']);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

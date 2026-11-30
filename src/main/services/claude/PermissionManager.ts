@@ -760,7 +760,7 @@ export class PermissionManager {
     const file = decisionReason === OUTSIDE_FOLDERS_REASON ? input[FILE_WRITE_TOOLS[toolName]] : undefined;
     const folders = suggested.length > 0 ? suggested : typeof file === 'string' && path.isAbsolute(file) ? [path.dirname(file)] : [];
     const scopeOptions: PermissionScopeOption[] = [
-      { scope: 'session', variant: 'edit-mode', label: 'Edit without asking in the folders Claude may change, from now on in this discussion' },
+      { scope: 'session', variant: 'edit-mode', label: 'Edit without asking in the allowed folders, in this discussion' },
       ...(folders.length > 0
         ? (['session', 'project'] as const).map((scope): PermissionScopeOption => ({
           scope,
