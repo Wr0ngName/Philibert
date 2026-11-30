@@ -47,6 +47,12 @@ const FAKE_API_PORT = 9334;
 const FAKE_API_PID_FILE = join(STATE, 'fake-api.pid');
 const FAKE_API_LOG = join(STATE, 'fake-api.jsonl');
 const PROJECT = join(STATE, 'project');
+/**
+ * The temp folder of everything start runs (TMPDIR): what they leave there —
+ * Chromium's single-instance folder (scoped_dir…), the channel terminal's
+ * log — goes with the profile on stop, instead of piling up in /tmp.
+ */
+const TEMP = join(STATE, 'tmp');
 const PID_FILE = join(STATE, 'app.pid');
 const LOG_FILE = join(STATE, 'app.log');
 const RENDERER_PORT = 9333;
@@ -63,6 +69,7 @@ function seedProfile() {
   mkdirSync(join(PROFILE, 'Philibert'), { recursive: true });
   mkdirSync(CLAUDE_CONFIG, { recursive: true });
   mkdirSync(PROJECT, { recursive: true });
+  mkdirSync(TEMP, { recursive: true });
   writeFileSync(join(PROFILE, 'Philibert', 'config.json'), JSON.stringify({
     authMethod: 'apiKey',
     // Where ConfigService keeps a key with no keyring to encrypt it, which a
@@ -114,6 +121,7 @@ async function start(args) {
       ...process.env,
       ...display,
       XDG_CONFIG_HOME: PROFILE,
+      TMPDIR: TEMP,
       CLAUDE_CONFIG_DIR: CLAUDE_CONFIG,
       ...(fakeApi ? { ANTHROPIC_BASE_URL: `http://127.0.0.1:${FAKE_API_PORT}`, CLAUDE_CODE_DISABLE_NONESSENTIAL_TRAFFIC: '1' } : {}),
     },
