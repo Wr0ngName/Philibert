@@ -84,6 +84,12 @@ export async function replaceFileWith(
  * Being a new file renamed into place, it is written even over a read-only
  * one — which Claude Code's sandbox leaves `.claude/settings.local.json` as
  * on Linux (see `writeJsonFile`).
+ *
+ * Not flushed to disk, unlike `replaceFile`: a flush here holds the whole
+ * main process for as long as the disk takes — with it, CI's 55 MCP
+ * settings tests went from 1.8 s to 9–19 s, one timing out. The callers
+ * write small settings files, which were never flushed before either; the
+ * rename still means a reader sees the old file or the new one.
  */
 export function replaceFileSync(file: string, content: string): void {
   const temporary = temporaryFileOf(file);
@@ -93,7 +99,6 @@ export function replaceFileSync(file: string, content: string): void {
     try {
       fs.writeFileSync(descriptor, content, 'utf-8');
       if (mode !== undefined) fs.fchmodSync(descriptor, mode);
-      fs.fsyncSync(descriptor);
     } finally {
       fs.closeSync(descriptor);
     }

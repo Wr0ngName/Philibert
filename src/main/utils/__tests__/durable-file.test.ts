@@ -3,7 +3,7 @@
  * against a real folder.
  */
 
-import * as fs from 'node:fs';
+import fsDefault, * as fs from 'node:fs';
 import * as os from 'node:os';
 import * as path from 'node:path';
 
@@ -92,6 +92,18 @@ describe('replaceFileSync', () => {
     expect(fs.readFileSync(file, 'utf-8')).toBe('new');
     expect(fs.statSync(file).mode & 0o777).toBe(0o640);
     expect(fs.readdirSync(dir)).toEqual(['f.json']);
+  });
+
+  // A flush here held the main process as long as the disk took: CI's MCP
+  // settings tests went from 1.8 s to 9–19 s, and one timed out (rc.21).
+  it('does not wait for the disk', () => {
+    const flush = vi.spyOn(fsDefault, 'fsyncSync');
+    try {
+      replaceFileSync(file, 'new');
+      expect(flush).not.toHaveBeenCalled();
+    } finally {
+      flush.mockRestore();
+    }
   });
 
   // Writing over a read-only file is refused, except to root (as in CI):
