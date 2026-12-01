@@ -18,7 +18,6 @@
  * (verified against the bundled CLI).
  */
 
-import { isNetworkRuleText, networkRuleContent } from '../../shared/sandbox';
 import { SHELL_TOOLS } from '../../shared/session-permissions';
 import type {
   ProjectPermissionEntry,
@@ -105,22 +104,6 @@ export class ProjectPermissionService {
       ...folders(getLocalSettingsPath(workingDirectory)),
       ...folders(getSharedSettingsPath(workingDirectory)),
       ...folders(userSettings),
-    ])];
-  }
-
-  /**
-   * The hosts a project's discussions may reach as saved — the network rules
-   * (`WebFetch(domain:…)`) of the project's settings files and of the user
-   * settings — `*` for every host. Each once.
-   */
-  savedNetworkHosts(workingDirectory: string, userSettings: string = userSettingsFile()): string[] {
-    const hosts = (file: string): string[] => this.toStrings(readJsonFile<RawSettings>(file).permissions?.allow)
-      .filter(isNetworkRuleText)
-      .map((rule) => rule.slice(`WebFetch(${networkRuleContent('')}`.length, -1));
-    return [...new Set([
-      ...hosts(getLocalSettingsPath(workingDirectory)),
-      ...hosts(getSharedSettingsPath(workingDirectory)),
-      ...hosts(userSettings),
     ])];
   }
 

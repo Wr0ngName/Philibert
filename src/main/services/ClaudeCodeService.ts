@@ -96,7 +96,6 @@ import ConfigService from './ConfigService';
 import GitService from './GitService';
 import { ImageStore } from './ImageStore';
 import NotificationService from './NotificationService';
-import ProjectPermissionService from './ProjectPermissionService';
 import { ChannelService } from './channel';
 import {
   PermissionManager,
@@ -364,6 +363,15 @@ interface SessionInstance {
   restartForPermissions?: string;
   /** The user was asked about ending it while work ran: not asked again. */
   askedForRestart?: boolean;
+  /**
+   * Rules just saved for the project or the user that the running sandbox
+   * does not read until the session starts again — "any site" (see
+   * networkRestartReason): given to it meanwhile among its session rules
+   * (syncSessionGrants), where Claude Code matches them under its own deny,
+   * ask and managed-policy rules. Not listed: the permission is the saved
+   * one. Gone with the session, whose new start reads the file.
+   */
+  savedRulesUntilRestart?: string[];
 }
 
 export class ClaudeCodeService {
@@ -652,7 +660,10 @@ export class ClaudeCodeService {
   async syncSessionGrants(conversationId: string): Promise<void> {
     const session = this.activeSessions.get(conversationId);
     if (!session) return;
-    const allow = this.sessionPermissionCache.allowRules(conversationId, session.sandboxed);
+    const allow = [...new Set([
+      ...this.sessionPermissionCache.allowRules(conversationId, session.sandboxed),
+      ...session.savedRulesUntilRestart ?? [],
+    ])];
     await session.query.applyFlagSettings({ permissions: { allow } });
     logger.info('Session grants given to the CLI', { conversationId, rules: allow.length, sandboxed: session.sandboxed });
   }
@@ -717,12 +728,33 @@ export class ClaudeCodeService {
     restore: () => void,
   ): Promise<void> {
     if (kind !== 'rule' || !isNetworkRuleText(value)) return;
-    const keep = { label: 'Keep the permission', undo: restore };
     for (const [conversationId, session] of [...this.activeSessions]) {
+      if (session.workingDirectory !== workingDirectory) continue;
+      // Given to the running session until its new start: taken from it now.
+      const untilRestart = session.savedRulesUntilRestart?.includes(value) ?? false;
+      if (untilRestart) {
+        session.savedRulesUntilRestart = session.savedRulesUntilRestart!.filter((rule) => rule !== value);
+        await this.syncSessionGrants(conversationId);
+      }
+      const keep = {
+        label: 'Keep the permission',
+        undo: async () => {
+          restore();
+          if (untilRestart) this.keepSavedRulesUntilRestart(conversationId, [value]);
+          if (untilRestart) await this.syncSessionGrants(conversationId);
+        },
+      };
       // Kept: back in the file, nothing more to take in elsewhere.
-      if (session.workingDirectory === workingDirectory
-        && await this.requestRestart(conversationId, `project network access revoked: ${value}`, true, keep)) return;
+      if (await this.requestRestart(conversationId, `project network access revoked: ${value}`, true, keep)) return;
     }
+  }
+
+  /** See SessionInstance.savedRulesUntilRestart; given to the CLI by the next syncSessionGrants. */
+  private keepSavedRulesUntilRestart(conversationId: string, rules: string[]): void {
+    const session = this.activeSessions.get(conversationId);
+    if (!session || rules.length === 0) return;
+    session.savedRulesUntilRestart = [...new Set([...session.savedRulesUntilRestart ?? [], ...rules])];
+    logger.info('Saved rules given to the running session until it starts again', { conversationId, rules });
   }
 
   /**
@@ -1465,7 +1497,7 @@ export class ClaudeCodeService {
         sync: () => this.syncSessionGrants(conversationId),
         sandboxed: () => settings.sandboxed,
         restartWhenIdle: async (reason) => { await this.requestRestart(conversationId, reason, false); },
-        savedNetworkHosts: () => new ProjectPermissionService().savedNetworkHosts(workingDirectory),
+        keepSavedRulesUntilRestart: (rules) => this.keepSavedRulesUntilRestart(conversationId, rules),
       },
     );
     // Its network asks expire once no command is left that could be waiting on them.

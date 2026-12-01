@@ -168,21 +168,6 @@ describe('restore', () => {
   });
 });
 
-describe('savedNetworkHosts', () => {
-  it("is the hosts of the project's network rules and the user's, every host as *", () => {
-    const userSettings = path.join(projectDir, 'user-settings.json');
-    fs.writeFileSync(userSettings, JSON.stringify({ permissions: { allow: ['WebFetch(domain:example.com)', 'WebFetch(domain:user.example)', 'Bash'] } }));
-    writeSettings('settings.local.json', { permissions: { allow: ['WebFetch(domain:*)', 'Write', 'WebFetch(domain:example.com)'] } });
-    writeSettings('settings.json', { permissions: { allow: ['WebFetch(domain:pypi.org)', 'WebFetch'] } });
-
-    expect(service.savedNetworkHosts(projectDir, userSettings)).toEqual(['*', 'example.com', 'pypi.org', 'user.example']);
-  });
-
-  it('is none without settings files', () => {
-    expect(service.savedNetworkHosts(projectDir, path.join(projectDir, 'none.json'))).toEqual([]);
-  });
-});
-
 describe('wholeToolGrants', () => {
   let userSettings: string;
 

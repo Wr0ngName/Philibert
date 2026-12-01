@@ -3837,41 +3837,6 @@ describe('ClaudeCodeService', () => {
       const SANDBOXED: DiscussionSettings = { model: '', effortLevel: 'high', thinkingMode: 'auto', sandboxed: true, editWithoutAsking: false };
       const UNSANDBOXED: DiscussionSettings = { ...SANDBOXED, sandboxed: false };
       const tick = () => new Promise((resolve) => setTimeout(resolve, 20));
-      // Claude Code's user settings, read for saved rules: an empty folder,
-      // never the real ~/.claude of whoever runs the tests.
-      let cliConfig: string;
-
-      beforeEach(() => {
-        cliConfig = realFs.mkdtempSync(path.join(os.tmpdir(), 'cli-config-'));
-        vi.stubEnv('CLAUDE_CONFIG_DIR', cliConfig);
-      });
-
-      afterEach(() => {
-        vi.unstubAllEnvs();
-        realFs.rmSync(cliConfig, { recursive: true, force: true });
-      });
-
-      // Reported on rc.18: "any site" allowed for the project, and the same
-      // command's next host asked again — the running sandbox does not read
-      // the project's settings file until the session starts again.
-      it('allows, with no card, a network ask a rule saved for the project already allows', async () => {
-        const project = realFs.mkdtempSync(path.join(os.tmpdir(), 'philibert-project-'));
-        try {
-          realFs.mkdirSync(path.join(project, '.claude'));
-          realFs.writeFileSync(path.join(project, '.claude', 'settings.local.json'), JSON.stringify({ permissions: { allow: ['WebFetch(domain:*)'] } }));
-          const { release, captured } = heldSession();
-          const sent = service.sendMessage(TEST_CONV_ID, 'Hello', project, undefined, undefined, SANDBOXED);
-          await tick();
-
-          const asked = await captured.canUseTool!('SandboxNetworkAccess', { host: 'files.pythonhosted.org' }, { signal: signal() });
-          expect(asked).toEqual({ behavior: 'allow', updatedInput: { host: 'files.pythonhosted.org' } });
-          expect(toolUses()).toEqual([]);
-          release();
-          await sent;
-        } finally {
-          realFs.rmSync(project, { recursive: true, force: true });
-        }
-      });
 
       it('starts a sandboxed discussion confined, its escapes refused and its commands still asked', async () => {
         await configService.setConfig({ sandbox: { enabledByDefault: true, editWithoutAskingByDefault: false, allowedDomains: ['example.com'], allowWrite: ['/srv/cache'] } });
@@ -4187,6 +4152,54 @@ describe('ClaudeCodeService', () => {
         await sent;
       });
 
+      describe('every host saved for the project, until the session starts again', () => {
+        async function savedAllSites() {
+          const session = heldSession({ staysOpen: true });
+          const sent = service.sendMessage(TEST_CONV_ID, 'Hello', '/home/user', undefined, undefined, SANDBOXED);
+          await tick();
+          const asked = session.captured.canUseTool!('SandboxNetworkAccess', { host: 'example.com' }, { signal: signal() });
+          await new Promise((resolve) => setImmediate(resolve));
+          await service.approveAction(TEST_CONV_ID, toolUses()[0].id, undefined, true, 'project', 'all-network');
+          await asked;
+          return { ...session, sent };
+        }
+
+        it('is taken from the running session when it is removed from the project', async () => {
+          const { iterator, release, sent } = await savedAllSites();
+          mockDialog.showMessageBox.mockResolvedValue({ response: 1 });
+
+          await service.projectPermissionRevoked('/home/user', 'rule', 'WebFetch(domain:*)', vi.fn());
+
+          expect(iterator.applyFlagSettings).toHaveBeenLastCalledWith({ permissions: { allow: [] } });
+          release();
+          await sent;
+        });
+
+        it('is given back to it when the removal is kept', async () => {
+          const { iterator, release, sent } = await savedAllSites();
+          mockDialog.showMessageBox.mockResolvedValue({ response: 0 });
+          const restore = vi.fn();
+
+          await service.projectPermissionRevoked('/home/user', 'rule', 'WebFetch(domain:*)', restore);
+
+          expect(restore).toHaveBeenCalledTimes(1);
+          expect(iterator.applyFlagSettings).toHaveBeenLastCalledWith({ permissions: { allow: ['WebFetch(domain:*)'] } });
+          release();
+          await sent;
+        });
+
+        it('stays out of the session when another project permission is removed', async () => {
+          const { iterator, release, sent } = await savedAllSites();
+          mockDialog.showMessageBox.mockResolvedValue({ response: 1 });
+
+          await service.projectPermissionRevoked('/home/user', 'rule', 'WebFetch(domain:example.com)', vi.fn());
+
+          expect(iterator.applyFlagSettings).toHaveBeenLastCalledWith({ permissions: { allow: ['WebFetch(domain:*)'] } });
+          release();
+          await sent;
+        });
+      });
+
       it('grants every host for the session as a rule the CLI matches, and revoking it takes it back', async () => {
         const { iterator, release, captured } = heldSession();
         const sent = service.sendMessage(TEST_CONV_ID, 'Hello', '/home/user', undefined, undefined, SANDBOXED);
@@ -4222,9 +4235,13 @@ describe('ClaudeCodeService', () => {
         expect((await asked as { updatedPermissions?: unknown }).updatedPermissions).toEqual([
           { type: 'addRules', rules: [{ toolName: 'WebFetch', ruleContent: 'domain:*' }], behavior: 'allow', destination: 'localSettings' },
         ]);
-        // One permission, the project's: no copy of it for the session.
-        expect(iterator.applyFlagSettings).not.toHaveBeenCalledWith({ permissions: { allow: ['WebFetch(domain:*)'] } });
+        // One permission, the project's: not listed for the session too.
         expect(service.getSessionPermissions(TEST_CONV_ID)).toEqual([]);
+        // But given to the running session, which does not read the file
+        // before its new start: the CLI asked for the next host the same
+        // command reached (rc.18). A session rule, the CLI's to match under
+        // its own deny, ask and managed-policy rules.
+        expect(iterator.applyFlagSettings).toHaveBeenLastCalledWith({ permissions: { allow: ['WebFetch(domain:*)'] } });
         // The running sandbox does not take a settings-file rule in (measured):
         // the session starts again once its turn is over, and reads it.
         expect(iterator.close).not.toHaveBeenCalled();

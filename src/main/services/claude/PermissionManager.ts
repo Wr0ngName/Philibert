@@ -20,7 +20,7 @@ import {
 } from '../../../shared/ask-user-question';
 import { grantLabel } from '../../../shared/grant-label';
 import { generateId, ID_PREFIXES } from '../../../shared/id';
-import { ALL_HOSTS, ALL_NETWORK_RULE_CONTENT, networkRuleContent, SANDBOX_NETWORK_TOOL } from '../../../shared/sandbox';
+import { ALL_NETWORK_RULE_CONTENT, networkRuleContent, SANDBOX_NETWORK_TOOL } from '../../../shared/sandbox';
 import { SHELL_TOOLS } from '../../../shared/session-permissions';
 import {
   PendingAction,
@@ -83,9 +83,14 @@ const SCOPE_PRIORITY: Record<PermissionScope, number> = { session: 0, project: 1
  */
 export function networkRestartReason(host: string, granted: PermissionUpdate[], scope: PermissionScope | undefined): string | null {
   if (!scope) return `network access allowed once: ${host}`;
-  const savedAllSites = granted.some((u) => u.type === 'addRules' && u.behavior === 'allow' && u.destination !== 'session'
+  return savedAllSitesRules(granted).length > 0 ? `any site allowed for the ${scope === 'global' ? 'user' : 'project'}` : null;
+}
+
+/** "Any site" as granted saved for the project or the user, as a settings file writes the rule: none, or that one. */
+function savedAllSitesRules(granted: PermissionUpdate[]): string[] {
+  const saved = granted.some((u) => u.type === 'addRules' && u.behavior === 'allow' && u.destination !== 'session'
     && u.rules.some((r) => r.toolName === 'WebFetch' && r.ruleContent === ALL_NETWORK_RULE_CONTENT));
-  return savedAllSites ? `any site allowed for the ${scope === 'global' ? 'user' : 'project'}` : null;
+  return saved ? [`WebFetch(${ALL_NETWORK_RULE_CONTENT})`] : [];
 }
 
 /** Prefix used by Claude Code for user messages that answer an AskUserQuestion */
@@ -177,10 +182,11 @@ export interface SessionGrantHooks {
    */
   restartWhenIdle(reason: string): Promise<void>;
   /**
-   * The hosts saved for the session's project or the user (`*` for every
-   * one): ProjectPermissionService.savedNetworkHosts.
+   * Give the running session, among its session rules, rules just saved for
+   * the project or the user that it reads only once it starts again: see
+   * savedRulesUntilRestart. Given to the CLI by the next sync.
    */
-  savedNetworkHosts(): string[];
+  keepSavedRulesUntilRestart(rules: string[]): void;
 }
 
 /** An allow rule for this session: kept by Philibert, given to the CLI by syncSessionGrants. */
@@ -299,17 +305,6 @@ export class PermissionManager {
       const networkHost = toolName === SANDBOX_NETWORK_TOOL && typeof input.host === 'string' && input.host
         ? input.host
         : undefined;
-
-      // A host a rule saved for the project or the user already allows: the
-      // running sandbox does not read a settings file, so the CLI asks until
-      // its session starts again (networkRestartReason) — "any site" saved
-      // for the project was asked again for the next host the same command
-      // reached. Saved, it is allowed: answered here, as the new start will.
-      // Read each time, so that a rule removed meanwhile asks again.
-      if (networkHost && !manualApprovalRequired && this.savedHostCovers(networkHost)) {
-        logger.info('Network ask allowed by a saved rule the running sandbox has not read yet', { host: networkHost });
-        return { behavior: 'allow', updatedInput: input };
-      }
 
       // No check of the session's own grants here: the CLI has them as rules
       // (SessionGrantHooks.sync) and matches them itself, so an ask that
@@ -1017,6 +1012,16 @@ export class PermissionManager {
       if (forwarded.length > 0) result.updatedPermissions = forwarded;
 
       const wholeTools = this.wholeToolGrants(granted);
+      const restart = pending.toolName === SANDBOX_NETWORK_TOOL
+        ? networkRestartReason(String(pending.input.host), granted, chosen?.scope)
+        : null;
+      // "Any site" saved: the running sandbox does not read it before the
+      // session starts again, and the CLI asked for the next host the same
+      // command reached (rc.18). Given to the session meanwhile as a session
+      // rule, which the CLI matches at once — under its own deny, ask and
+      // managed-policy rules, never Philibert's reading of them.
+      const savedAllSites = restart ? savedAllSitesRules(granted) : [];
+      if (savedAllSites.length > 0) this.sessionGrants?.keepSavedRulesUntilRestart(savedAllSites);
       if (granted.length > 0 && this.sessionPermissionCache && this.conversationId) {
         const sandboxed = this.sessionGrants?.sandboxed() ?? false;
         this.sessionPermissionCache.addPermissions(this.conversationId, granted, { sandboxed });
@@ -1036,9 +1041,6 @@ export class PermissionManager {
         }
       }
 
-      const restart = pending.toolName === SANDBOX_NETWORK_TOOL
-        ? networkRestartReason(String(pending.input.host), granted, chosen?.scope)
-        : null;
       if (restart) void this.sessionGrants?.restartWhenIdle(restart);
 
       pending.resolve(result);
@@ -1191,18 +1193,6 @@ export class PermissionManager {
         updatedInput: pending.input,
       });
       this.emitToolAllowed?.(pending.actionId);
-    }
-  }
-
-  /** Whether a rule saved for the project or the user allows a host: see SessionGrantHooks.savedNetworkHosts. */
-  private savedHostCovers(host: string): boolean {
-    try {
-      const saved = this.sessionGrants?.savedNetworkHosts() ?? [];
-      return saved.includes(ALL_HOSTS) || saved.includes(host);
-    } catch (error) {
-      // Unreadable: the ask is put to the person, never allowed unseen.
-      logger.warn('Could not read the saved network rules; the ask goes to the person', { host, error });
-      return false;
     }
   }
 
