@@ -5,7 +5,7 @@
  */
 
 import { execFileSync } from 'node:child_process';
-import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 
@@ -15,7 +15,10 @@ import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import {
   baseVersion,
   feedNotes,
+  MAX_LINE_LENGTH,
+  MAX_LINES,
   previousTag,
+  recapProblems,
   releasePage,
   whatsNew,
 } from '../../../scripts/release-notes.mjs';
@@ -44,6 +47,37 @@ describe('baseVersion', () => {
   it('refuses what is not a release tag', () => {
     expect(() => baseVersion('1.1.0')).toThrow('Not a release tag');
     expect(() => baseVersion('v1.1.0-beta.1')).toThrow('Not a release tag');
+  });
+});
+
+// Reported: the notes had grown into a page of stories, one bullet a
+// paragraph long. What's new is a short recap; the stories are the commits'.
+describe('recapProblems', () => {
+  it('accepts a short list of one-line changes', () => {
+    expect(recapProblems('- **New:** a thing.\n- **Fixed:** another.')).toEqual([]);
+  });
+
+  it('refuses a line longer than a few words', () => {
+    expect(recapProblems(`- ${'x'.repeat(MAX_LINE_LENGTH - 2)}`)).toEqual([]);
+    expect(recapProblems(`- ${'x'.repeat(MAX_LINE_LENGTH - 1)}`)).toEqual([
+      expect.stringContaining(`${MAX_LINE_LENGTH + 1} characters`),
+    ]);
+  });
+
+  it('refuses more lines than a recap', () => {
+    const lines = (n: number) => Array.from({ length: n }, (_, i) => `- Change ${i}.`).join('\n');
+    expect(recapProblems(lines(MAX_LINES))).toEqual([]);
+    expect(recapProblems(lines(MAX_LINES + 1))).toEqual([`${MAX_LINES + 1} lines, at most ${MAX_LINES}`]);
+  });
+
+  it('refuses a paragraph under a bullet', () => {
+    expect(recapProblems('- A change.\n\n  How it was found.')).toEqual([expect.stringContaining('not a one-line bullet')]);
+  });
+
+  it("passes this repository's own notes", () => {
+    const notes = whatsNew(readFileSync(resolve(__dirname, '../../../RELEASE_NOTES.md'), 'utf8'), JSON.parse(readFileSync(resolve(__dirname, '../../../package.json'), 'utf8')).version.replace(/-rc\.\d+$/, ''));
+    expect(notes).not.toBeNull();
+    expect(recapProblems(notes!)).toEqual([]);
   });
 });
 
@@ -148,7 +182,8 @@ describe('the command, in a repository', { timeout: REAL_DISK_TEST_TIMEOUT_MS },
   beforeEach(() => {
     repo = mkdtempSync(join(tmpdir(), 'release-notes-'));
     git('init', '-q');
-    writeFileSync(join(repo, 'RELEASE_NOTES.md'), NOTES);
+    // A recap the check accepts: NOTES' paragraph is for the parsing tests.
+    writeFileSync(join(repo, 'RELEASE_NOTES.md'), NOTES.replace('\n  A paragraph after a blank line.\n', ''));
     git('add', 'RELEASE_NOTES.md');
     commitAndTag('feat: first', 'v1.0.0');
     commitAndTag('feat(chat): second');
@@ -205,5 +240,11 @@ describe('the command, in a repository', { timeout: REAL_DISK_TEST_TIMEOUT_MS },
     expect(() => execFileSync('node', [SCRIPT, 'check', 'v1.2.0'], { cwd: repo, stdio: 'pipe' }))
       .toThrow('RELEASE_NOTES.md has no "## 1.2.0" section');
     expect(run('check', 'v1.1.0')).toBe('');
+  });
+
+  it('fails, saying why, for notes that are not a short recap', () => {
+    writeFileSync(join(repo, 'RELEASE_NOTES.md'), `## 1.1.0\n\n- ${'story '.repeat(30)}\n`);
+    expect(() => execFileSync('node', [SCRIPT, 'check', 'v1.1.0'], { cwd: repo, stdio: 'pipe' }))
+      .toThrow('is not a short recap');
   });
 });

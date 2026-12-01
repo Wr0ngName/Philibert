@@ -15,3 +15,6 @@ export function releasePage(release: {
   changes: string;
   projectUrl?: string;
 }): string;
+export const MAX_LINE_LENGTH: number;
+export const MAX_LINES: number;
+export function recapProblems(notes: string): string[];
