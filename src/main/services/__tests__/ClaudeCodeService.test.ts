@@ -3837,6 +3837,41 @@ describe('ClaudeCodeService', () => {
       const SANDBOXED: DiscussionSettings = { model: '', effortLevel: 'high', thinkingMode: 'auto', sandboxed: true, editWithoutAsking: false };
       const UNSANDBOXED: DiscussionSettings = { ...SANDBOXED, sandboxed: false };
       const tick = () => new Promise((resolve) => setTimeout(resolve, 20));
+      // Claude Code's user settings, read for saved rules: an empty folder,
+      // never the real ~/.claude of whoever runs the tests.
+      let cliConfig: string;
+
+      beforeEach(() => {
+        cliConfig = realFs.mkdtempSync(path.join(os.tmpdir(), 'cli-config-'));
+        vi.stubEnv('CLAUDE_CONFIG_DIR', cliConfig);
+      });
+
+      afterEach(() => {
+        vi.unstubAllEnvs();
+        realFs.rmSync(cliConfig, { recursive: true, force: true });
+      });
+
+      // Reported on rc.18: "any site" allowed for the project, and the same
+      // command's next host asked again — the running sandbox does not read
+      // the project's settings file until the session starts again.
+      it('allows, with no card, a network ask a rule saved for the project already allows', async () => {
+        const project = realFs.mkdtempSync(path.join(os.tmpdir(), 'philibert-project-'));
+        try {
+          realFs.mkdirSync(path.join(project, '.claude'));
+          realFs.writeFileSync(path.join(project, '.claude', 'settings.local.json'), JSON.stringify({ permissions: { allow: ['WebFetch(domain:*)'] } }));
+          const { release, captured } = heldSession();
+          const sent = service.sendMessage(TEST_CONV_ID, 'Hello', project, undefined, undefined, SANDBOXED);
+          await tick();
+
+          const asked = await captured.canUseTool!('SandboxNetworkAccess', { host: 'files.pythonhosted.org' }, { signal: signal() });
+          expect(asked).toEqual({ behavior: 'allow', updatedInput: { host: 'files.pythonhosted.org' } });
+          expect(toolUses()).toEqual([]);
+          release();
+          await sent;
+        } finally {
+          realFs.rmSync(project, { recursive: true, force: true });
+        }
+      });
 
       it('starts a sandboxed discussion confined, its escapes refused and its commands still asked', async () => {
         await configService.setConfig({ sandbox: { enabledByDefault: true, editWithoutAskingByDefault: false, allowedDomains: ['example.com'], allowWrite: ['/srv/cache'] } });

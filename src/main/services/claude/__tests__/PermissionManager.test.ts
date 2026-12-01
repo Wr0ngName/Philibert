@@ -1320,7 +1320,7 @@ describe('PermissionManager', () => {
         'conv-1',
         undefined,
         undefined,
-        { sync, sandboxed: () => options.sandboxed ?? false, restartWhenIdle: vi.fn().mockResolvedValue(undefined) },
+        { sync, sandboxed: () => options.sandboxed ?? false, restartWhenIdle: vi.fn().mockResolvedValue(undefined), savedNetworkHosts: () => [] },
       );
       const result = pm.createCanUseToolCallback()(options.toolName ?? 'Bash', options.input ?? { command: 'ls' }, {
         signal: new AbortController().signal,
@@ -1332,6 +1332,53 @@ describe('PermissionManager', () => {
       expect(capturedAction).not.toBeNull();
       return { cache, sync, pm, result, actionId: capturedAction!.id };
     }
+
+    // Reported: "it keeps asking for network access even when giving it full
+    // access for the entire project". Saved for the project, "any site" is
+    // read by the sandbox only at the session's new start; until then the
+    // CLI asked for the next host the same command reached (main.log, rc.18:
+    // pypi.org allowed for the project, files.pythonhosted.org asked 0.3 s later).
+    describe('a network ask a saved rule already allows', () => {
+      function managerWithSaved(savedNetworkHosts: () => string[]) {
+        return new PermissionManager(mockConfigService, emitToolUse, new SessionPermissionCache(), 'conv-1', undefined, undefined, {
+          sync: async () => {}, sandboxed: () => true, restartWhenIdle: vi.fn().mockResolvedValue(undefined), savedNetworkHosts,
+        });
+      }
+      const ask = (pm: PermissionManager, host: string) => pm.createCanUseToolCallback()('SandboxNetworkAccess', { host }, {
+        signal: new AbortController().signal, toolUseID: `t-${host}`, requestId: `r-${host}`, suggestions: undefined,
+      });
+
+      it('is allowed with no card while every host is saved for the project', async () => {
+        const result = await ask(managerWithSaved(() => ['*']), 'files.pythonhosted.org');
+        expect(result).toEqual({ behavior: 'allow', updatedInput: { host: 'files.pythonhosted.org' } });
+        expect(capturedAction).toBeNull();
+      });
+
+      it('is allowed for a host saved, and asked for any other', async () => {
+        const pm = managerWithSaved(() => ['pypi.org']);
+        expect(await ask(pm, 'pypi.org')).toMatchObject({ behavior: 'allow' });
+        expect(capturedAction).toBeNull();
+        void ask(pm, 'example.com');
+        await new Promise(resolve => setImmediate(resolve));
+        expect(capturedAction?.toolName).toBe('SandboxNetworkAccess');
+      });
+
+      it('is read anew each time: a rule removed meanwhile asks again', async () => {
+        let saved = ['*'];
+        const pm = managerWithSaved(() => saved);
+        expect(await ask(pm, 'pypi.org')).toMatchObject({ behavior: 'allow' });
+        saved = [];
+        void ask(pm, 'pypi.org');
+        await new Promise(resolve => setImmediate(resolve));
+        expect(capturedAction?.toolName).toBe('SandboxNetworkAccess');
+      });
+
+      it('goes to the person when the saved rules cannot be read', async () => {
+        void ask(managerWithSaved(() => { throw new Error('EACCES'); }), 'pypi.org');
+        await new Promise(resolve => setImmediate(resolve));
+        expect(capturedAction?.toolName).toBe('SandboxNetworkAccess');
+      });
+    });
 
     it('asks although the session has a grant for the tool: the CLI matches the grants, and it asked', async () => {
       // Answering from the grants by tool name allowed every command of a

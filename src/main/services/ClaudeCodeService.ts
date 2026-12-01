@@ -96,6 +96,7 @@ import ConfigService from './ConfigService';
 import GitService from './GitService';
 import { ImageStore } from './ImageStore';
 import NotificationService from './NotificationService';
+import ProjectPermissionService from './ProjectPermissionService';
 import { ChannelService } from './channel';
 import {
   PermissionManager,
@@ -1464,6 +1465,7 @@ export class ClaudeCodeService {
         sync: () => this.syncSessionGrants(conversationId),
         sandboxed: () => settings.sandboxed,
         restartWhenIdle: async (reason) => { await this.requestRestart(conversationId, reason, false); },
+        savedNetworkHosts: () => new ProjectPermissionService().savedNetworkHosts(workingDirectory),
       },
     );
     // Its network asks expire once no command is left that could be waiting on them.

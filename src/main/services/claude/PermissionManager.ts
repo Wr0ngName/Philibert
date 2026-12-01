@@ -20,7 +20,7 @@ import {
 } from '../../../shared/ask-user-question';
 import { grantLabel } from '../../../shared/grant-label';
 import { generateId, ID_PREFIXES } from '../../../shared/id';
-import { ALL_NETWORK_RULE_CONTENT, networkRuleContent, SANDBOX_NETWORK_TOOL } from '../../../shared/sandbox';
+import { ALL_HOSTS, ALL_NETWORK_RULE_CONTENT, networkRuleContent, SANDBOX_NETWORK_TOOL } from '../../../shared/sandbox';
 import { SHELL_TOOLS } from '../../../shared/session-permissions';
 import {
   PendingAction,
@@ -176,6 +176,11 @@ export interface SessionGrantHooks {
    * networkRestartReason. Never over running work: nothing is lost for it.
    */
   restartWhenIdle(reason: string): Promise<void>;
+  /**
+   * The hosts saved for the session's project or the user (`*` for every
+   * one): ProjectPermissionService.savedNetworkHosts.
+   */
+  savedNetworkHosts(): string[];
 }
 
 /** An allow rule for this session: kept by Philibert, given to the CLI by syncSessionGrants. */
@@ -294,6 +299,17 @@ export class PermissionManager {
       const networkHost = toolName === SANDBOX_NETWORK_TOOL && typeof input.host === 'string' && input.host
         ? input.host
         : undefined;
+
+      // A host a rule saved for the project or the user already allows: the
+      // running sandbox does not read a settings file, so the CLI asks until
+      // its session starts again (networkRestartReason) — "any site" saved
+      // for the project was asked again for the next host the same command
+      // reached. Saved, it is allowed: answered here, as the new start will.
+      // Read each time, so that a rule removed meanwhile asks again.
+      if (networkHost && !manualApprovalRequired && this.savedHostCovers(networkHost)) {
+        logger.info('Network ask allowed by a saved rule the running sandbox has not read yet', { host: networkHost });
+        return { behavior: 'allow', updatedInput: input };
+      }
 
       // No check of the session's own grants here: the CLI has them as rules
       // (SessionGrantHooks.sync) and matches them itself, so an ask that
@@ -1175,6 +1191,18 @@ export class PermissionManager {
         updatedInput: pending.input,
       });
       this.emitToolAllowed?.(pending.actionId);
+    }
+  }
+
+  /** Whether a rule saved for the project or the user allows a host: see SessionGrantHooks.savedNetworkHosts. */
+  private savedHostCovers(host: string): boolean {
+    try {
+      const saved = this.sessionGrants?.savedNetworkHosts() ?? [];
+      return saved.includes(ALL_HOSTS) || saved.includes(host);
+    } catch (error) {
+      // Unreadable: the ask is put to the person, never allowed unseen.
+      logger.warn('Could not read the saved network rules; the ask goes to the person', { host, error });
+      return false;
     }
   }
 

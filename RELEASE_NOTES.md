@@ -26,7 +26,7 @@ a line break inside a bullet as one.
 - **New:** the shield menu lists every permission in force, and where it applies.
 - **Fixed:** removing a permission really removes it, project ones included.
 - **Fixed:** "Allow for this session" allows only what it names.
-- **Fixed:** a network request no longer lingers after its command gave up.
+- **Fixed:** a site allowed for the project is not asked again; a network ask no longer outlives its command.
 - **Fixed:** an allowed command reads Running while it runs, not Done.
 - **Fixed:** the count of running discussions is orange.
 - **Updated:** Claude Code 2.1.332.
