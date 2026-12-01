@@ -60,6 +60,13 @@ let service: ConversationService;
 
 const detailsFile = (id: string) => path.join(conversationsDir.path, `${id}.json`);
 const messagesFile = (id: string) => path.join(conversationsDir.path, `${id}.messages.jsonl`);
+/**
+ * Long enough for the writes to end, however slow the machine: the test's
+ * own timeout is the limit. A budget of its own (10 s) ran out on a loaded
+ * CI runner (rc.20), and the test went on with the writes unfinished.
+ * setTimeout's longest delay; a longer one fires at once.
+ */
+const UNTIL_WRITTEN = 2 ** 31 - 1;
 const readJson = (file: string) => JSON.parse(fs.readFileSync(file, 'utf-8')) as Record<string, unknown>;
 const logLines = (id: string) => fs.readFileSync(messagesFile(id), 'utf-8').split('\n').filter(Boolean);
 
@@ -1006,23 +1013,32 @@ describe('a page of a long discussion', () => {
     await service.getWindow('short', 10);
     let release: () => void = () => {};
     const held = new Promise<void>((resolve) => { release = resolve; });
+    let reached: () => void = () => {};
+    const pageOpening = new Promise<void>((resolve) => { reached = resolve; });
     const open = fs.promises.open.bind(fs.promises);
     let holding = true;
     // The page's locations are taken, then the file is compacted before the
-    // page opens it: its lines are no longer where they were.
+    // page opens it: its lines are no longer where they were. Held until the
+    // page has reached its open — not for a set time, which a loaded runner
+    // outlasted (CI, rc.20): the updates then came first, the hold caught
+    // another read, and, never released, blocked the tests after it.
     vi.spyOn(fs.promises, 'open').mockImplementation(async (file, flags) => {
-      if (holding && flags === 'r') {
+      if (holding && flags === 'r' && String(file) === messagesFile('short')) {
         holding = false;
+        reached();
         await held;
       }
       return open(file, flags);
     });
 
     const reading = service.getOlder('short', 'm20', 3);
-    await new Promise((resolve) => setTimeout(resolve, 20));
-    for (let i = 0; i < 35; i++) await service.update({ ...base('short'), upsert: [msg('m25', `streamed ${i}`)] });
-    expect(logger.info).toHaveBeenCalledWith('Compacted a conversation messages file', expect.objectContaining({ id: 'short' }));
-    release();
+    try {
+      await pageOpening;
+      for (let i = 0; i < 35; i++) await service.update({ ...base('short'), upsert: [msg('m25', `streamed ${i}`)] });
+      expect(logger.info).toHaveBeenCalledWith('Compacted a conversation messages file', expect.objectContaining({ id: 'short' }));
+    } finally {
+      release();
+    }
 
     expect(pageIds(await reading)).toEqual(['m17', 'm18', 'm19']);
     expect(logger.info).toHaveBeenCalledWith(
@@ -1070,7 +1086,7 @@ describe("a messages file's saved index", () => {
   // on a discussion of 69,144 messages, before its first page showed.
   it('is saved on close, and the next session opens a page without reading the file whole', async () => {
     await service.update({ ...base('c'), upsert: many(300) });
-    await service.settleWrites(10_000);
+    expect(await service.settleWrites(UNTIL_WRITTEN)).toBe(true);
     expect(fs.existsSync(indexFile('c'))).toBe(true);
 
     const next = new ConversationService(claudeConfigDir);
@@ -1082,7 +1098,7 @@ describe("a messages file's saved index", () => {
 
   it('serves the writes of the next session too, without reading the file whole', async () => {
     await service.update({ ...base('c'), upsert: many(10) });
-    await service.settleWrites(10_000);
+    expect(await service.settleWrites(UNTIL_WRITTEN)).toBe(true);
     const next = new ConversationService(claudeConfigDir);
 
     expect(await readWhole('c', () => next.update({ ...base('c'), upsert: [msg('m3', 'edited'), msg('m10', 'new')] }))).toBe(false);
@@ -1094,7 +1110,7 @@ describe("a messages file's saved index", () => {
 
   it('is ignored once the file has been saved to since, as after a crash before the next close', async () => {
     await service.update({ ...base('c'), upsert: many(10) });
-    await service.settleWrites(10_000);
+    expect(await service.settleWrites(UNTIL_WRITTEN)).toBe(true);
     // Saved to, and the app killed before it could save the index again.
     await service.update({ ...base('c'), upsert: [msg('m10', 'after the index')] });
 
@@ -1105,7 +1121,7 @@ describe("a messages file's saved index", () => {
 
   it('is ignored when it cannot be read', async () => {
     await service.update({ ...base('c'), upsert: many(10) });
-    await service.settleWrites(10_000);
+    expect(await service.settleWrites(UNTIL_WRITTEN)).toBe(true);
     fs.writeFileSync(indexFile('c'), '{"version":1,"bytes":12,"sta');
 
     expect((await new ConversationService(claudeConfigDir).getWindow('c', 3))?.conversation.messages.map((m) => m.id)).toEqual(['m7', 'm8', 'm9']);
@@ -1115,7 +1131,7 @@ describe("a messages file's saved index", () => {
     // A file changed to the same size behind the app, and an index stamped
     // as if made from it: it points at lines now holding other messages.
     await service.update({ ...base('c'), upsert: many(30) });
-    await service.settleWrites(10_000);
+    expect(await service.settleWrites(UNTIL_WRITTEN)).toBe(true);
     const text = fs.readFileSync(messagesFile('c'), 'utf-8');
     const line = (i: number) => recordLine({ put: msg(`m${i}`, `message ${i}`) });
     fs.writeFileSync(messagesFile('c'), text.replace(line(17), '@@').replace(line(18), line(17)).replace('@@', line(18)));
@@ -1142,7 +1158,7 @@ describe("a messages file's saved index", () => {
 
   it('is saved for a discussion leaving memory, so it need not be read whole when it returns', async () => {
     for (const id of ['a', 'b', 'c', 'd', 'e']) await service.update({ ...base(id), upsert: many(3) });
-    await service.settleWrites(10_000); // the index saves queued as states left memory
+    expect(await service.settleWrites(UNTIL_WRITTEN)).toBe(true); // the index saves queued as states left memory
 
     // Four are kept (WRITE_STATES_KEPT): the first left when the fifth came.
     expect(fs.existsSync(indexFile('a'))).toBe(true);
@@ -1183,7 +1199,7 @@ describe("a messages file's saved index", () => {
   it('goes with its discussion when deleted, and is removed at start when left without one', async () => {
     await service.update({ ...base('c'), upsert: many(3) });
     await service.update({ ...base('d'), upsert: many(3) });
-    await service.settleWrites(10_000);
+    expect(await service.settleWrites(UNTIL_WRITTEN)).toBe(true);
 
     await service.delete('c');
     fs.unlinkSync(detailsFile('d'));
@@ -1250,7 +1266,7 @@ describe('settleWrites', () => {
     let landed = false;
     void service.update({ ...base('c'), upsert: [msg('m2')] }).then(() => { landed = true; });
 
-    expect(await service.settleWrites(10_000)).toBe(true);
+    expect(await service.settleWrites(UNTIL_WRITTEN)).toBe(true);
     expect(landed).toBe(true);
   });
 
