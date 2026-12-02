@@ -173,3 +173,27 @@ describe('the dictation languages and the models that fit them', () => {
     expect(whisperLanguageForLocale('zz-ZZ')).toBe('auto');
   });
 });
+
+describe('whisperLanguageName', () => {
+  it("names a language in the user's language", async () => {
+    const { whisperLanguageName } = await import('../speech');
+    expect(whisperLanguageName('fr', 'en')).toBe('French');
+    expect(whisperLanguageName('de', 'fr')).toBe('allemand');
+  });
+
+  // Reported: "what are languages bo and ba?" — Electron's ICU names
+  // neither, and the picker showed the codes.
+  it("falls back to whisper's own name, never a bare code", async () => {
+    const { WHISPER_LANGUAGES, whisperLanguageName } = await import('../speech');
+    const real = Intl.DisplayNames;
+    // As Electron's trimmed ICU: it hands the code back.
+    (Intl as { DisplayNames: unknown }).DisplayNames = class { of(code: string) { return code; } };
+    try {
+      expect(whisperLanguageName('bo', 'en')).toBe('Tibetan');
+      expect(whisperLanguageName('ba', 'en')).toBe('Bashkir');
+      for (const code of WHISPER_LANGUAGES) expect(whisperLanguageName(code, 'en')).not.toBe(code);
+    } finally {
+      (Intl as { DisplayNames: unknown }).DisplayNames = real;
+    }
+  });
+});

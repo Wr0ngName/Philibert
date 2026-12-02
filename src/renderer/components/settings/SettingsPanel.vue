@@ -26,7 +26,7 @@ import { sandboxListLines, unsandboxedByDefaultWarning } from '@shared/sandbox';
 import { SHELL_TOOLS } from '@shared/session-permissions';
 import {
   DEFAULT_WHISPER_MODEL, WHISPER_AUTO_LANGUAGE, WHISPER_LANGUAGES, WHISPER_MODELS,
-  whisperLanguageForLocale, whisperModelForLanguage, whisperModelsFor,
+  whisperLanguageForLocale, whisperLanguageName, whisperModelForLanguage, whisperModelsFor,
 } from '@shared/speech';
 import type { ClaudeCodePromptMode } from '@shared/system-prompt';
 import { ref, computed, nextTick, watch, onMounted } from 'vue';
@@ -299,16 +299,8 @@ const downloadedModels = ref<WhisperModelId[]>([]);
 
 /** The languages dictation takes, each named in the user's own language, detected first. */
 const speechLanguageOptions = computed(() => {
-  const names = new Intl.DisplayNames([navigator.language], { type: 'language' });
-  const name = (code: string) => {
-    try {
-      return names.of(code) ?? code;
-    } catch {
-      return code;
-    }
-  };
   const languages = WHISPER_LANGUAGES
-    .map((code) => ({ value: code, label: name(code) }))
+    .map((code) => ({ value: code, label: whisperLanguageName(code, navigator.language) }))
     .sort((a, b) => a.label.localeCompare(b.label, navigator.language));
   // One set by hand before this list, which it does not hold: kept, as typed.
   const own = localSpeechLanguage.value;

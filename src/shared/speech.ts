@@ -157,19 +157,42 @@ export const WHISPER_SAMPLE_RATE = 16000;
 export const WHISPER_AUTO_LANGUAGE = 'auto';
 
 /**
- * The languages whisper transcribes, by the code its `-l` takes, in its own
- * order (whisper.cpp's g_lang table, read from the shipped v1.9.5 binary:
- * the same 100, Cantonese last). Named for the user by Intl.DisplayNames, so
- * nobody has to know the code.
+ * The languages whisper transcribes, by the code its `-l` takes, with its
+ * own English name for each, in its own order (whisper.cpp's g_lang table,
+ * read from the shipped v1.9.5 binary: the same 100, Cantonese last). Shown
+ * by Intl.DisplayNames in the user's language where it can; its own name
+ * where it cannot — Electron's trimmed ICU names neither `bo` nor `ba`.
  */
-export const WHISPER_LANGUAGES: readonly string[] = [
-  'en', 'zh', 'de', 'es', 'ru', 'ko', 'fr', 'ja', 'pt', 'tr', 'pl', 'ca', 'nl', 'ar', 'sv', 'it', 'id', 'hi',
-  'fi', 'vi', 'he', 'uk', 'el', 'ms', 'cs', 'ro', 'da', 'hu', 'ta', 'no', 'th', 'ur', 'hr', 'bg', 'lt', 'la',
-  'mi', 'ml', 'cy', 'sk', 'te', 'fa', 'lv', 'bn', 'sr', 'az', 'sl', 'kn', 'et', 'mk', 'br', 'eu', 'is', 'hy',
-  'ne', 'mn', 'bs', 'kk', 'sq', 'sw', 'gl', 'mr', 'pa', 'si', 'km', 'sn', 'yo', 'so', 'af', 'oc', 'ka', 'be',
-  'tg', 'sd', 'gu', 'am', 'yi', 'lo', 'uz', 'fo', 'ht', 'ps', 'tk', 'nn', 'mt', 'sa', 'lb', 'my', 'bo', 'tl',
-  'mg', 'as', 'tt', 'haw', 'ln', 'ha', 'ba', 'jw', 'su', 'yue',
-];
+export const WHISPER_LANGUAGE_NAMES: Readonly<Record<string, string>> = {
+  en: 'English', zh: 'Chinese', de: 'German', es: 'Spanish', ru: 'Russian', ko: 'Korean', fr: 'French',
+  ja: 'Japanese', pt: 'Portuguese', tr: 'Turkish', pl: 'Polish', ca: 'Catalan', nl: 'Dutch', ar: 'Arabic',
+  sv: 'Swedish', it: 'Italian', id: 'Indonesian', hi: 'Hindi', fi: 'Finnish', vi: 'Vietnamese', he: 'Hebrew',
+  uk: 'Ukrainian', el: 'Greek', ms: 'Malay', cs: 'Czech', ro: 'Romanian', da: 'Danish', hu: 'Hungarian', ta: 'Tamil',
+  no: 'Norwegian', th: 'Thai', ur: 'Urdu', hr: 'Croatian', bg: 'Bulgarian', lt: 'Lithuanian', la: 'Latin',
+  mi: 'Maori', ml: 'Malayalam', cy: 'Welsh', sk: 'Slovak', te: 'Telugu', fa: 'Persian', lv: 'Latvian', bn: 'Bengali',
+  sr: 'Serbian', az: 'Azerbaijani', sl: 'Slovenian', kn: 'Kannada', et: 'Estonian', mk: 'Macedonian', br: 'Breton',
+  eu: 'Basque', is: 'Icelandic', hy: 'Armenian', ne: 'Nepali', mn: 'Mongolian', bs: 'Bosnian', kk: 'Kazakh',
+  sq: 'Albanian', sw: 'Swahili', gl: 'Galician', mr: 'Marathi', pa: 'Punjabi', si: 'Sinhala', km: 'Khmer',
+  sn: 'Shona', yo: 'Yoruba', so: 'Somali', af: 'Afrikaans', oc: 'Occitan', ka: 'Georgian', be: 'Belarusian',
+  tg: 'Tajik', sd: 'Sindhi', gu: 'Gujarati', am: 'Amharic', yi: 'Yiddish', lo: 'Lao', uz: 'Uzbek', fo: 'Faroese',
+  ht: 'Haitian Creole', ps: 'Pashto', tk: 'Turkmen', nn: 'Nynorsk', mt: 'Maltese', sa: 'Sanskrit',
+  lb: 'Luxembourgish', my: 'Myanmar', bo: 'Tibetan', tl: 'Tagalog', mg: 'Malagasy', as: 'Assamese', tt: 'Tatar',
+  haw: 'Hawaiian', ln: 'Lingala', ha: 'Hausa', ba: 'Bashkir', jw: 'Javanese', su: 'Sundanese', yue: 'Cantonese',
+};
+
+/** The codes of WHISPER_LANGUAGE_NAMES, in whisper's order. */
+export const WHISPER_LANGUAGES: readonly string[] = Object.keys(WHISPER_LANGUAGE_NAMES);
+
+/** A language's name in the user's language, or whisper's own when that has none. */
+export function whisperLanguageName(code: string, locale: string): string {
+  try {
+    const name = new Intl.DisplayNames([locale], { type: 'language' }).of(code);
+    if (name && name !== code) return name;
+  } catch {
+    // An unknown locale or code: whisper's own name below.
+  }
+  return WHISPER_LANGUAGE_NAMES[code] ?? code;
+}
 
 /** The language whisper is told for English: the one the English-only models take. */
 const ENGLISH = 'en';
