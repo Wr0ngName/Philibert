@@ -53,6 +53,8 @@ const sent = new Map<string, string[]>();
 const sentEach = new Map<string, string[][]>();
 /** For a discussion's runs in SDK mode: what each compaction kept, as its compact_boundary said. */
 const compactions = new Map<string, { preserved_segment?: unknown; preserved_messages?: unknown }[]>();
+/** Why a run ended, when it ended in error: what a run that sent nothing says. */
+const endings = new Map<string, string>();
 /** In a discussion's name, gives all of its replies one id: a compaction in it summarizes everything (FakeAnthropicOptions.messageId). */
 const ONE_REPLY_ID = 'one reply id';
 
@@ -103,6 +105,7 @@ async function viaSdk(run: string, choice: SystemPromptChoice, discussion?: Disc
   env.ANTHROPIC_CUSTOM_HEADERS = `x-test-run: ${run}`;
   const systemPrompt = sdkSystemPrompt(choice);
   const abortController = new AbortController();
+  const started = Date.now();
   const timer = setTimeout(() => abortController.abort(), 20_000);
   try {
     let answer = () => {};
@@ -129,8 +132,10 @@ async function viaSdk(run: string, choice: SystemPromptChoice, discussion?: Disc
       answer();
     }
     conversation.close();
-  } catch {
-    // The refused request ends the run in error: what was sent is what counts.
+  } catch (error) {
+    // The refused request ends the run in error: what was sent is what
+    // counts. Kept, to say why when nothing was sent.
+    endings.set(run, `${abortController.signal.aborted ? 'aborted' : 'ended'} after ${Date.now() - started} ms: ${error instanceof Error ? error.message : String(error)}`);
   } finally {
     clearTimeout(timer);
   }
@@ -168,7 +173,7 @@ function printOnce(text: string, args: string[], env: Record<string, string>): P
 
 function sentBy(run: string): string[] {
   const system = sent.get(run);
-  if (!system) throw new Error(`The CLI sent no request for "${run}"`);
+  if (!system) throw new Error(`The CLI sent no request for "${run}"${endings.has(run) ? ` (${endings.get(run)})` : ''}`);
   return system;
 }
 
