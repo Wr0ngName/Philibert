@@ -43,6 +43,8 @@ export interface SpeechAvailability {
   available: boolean;
   /** Which models are already downloaded, so the UI can avoid a surprise wait. */
   downloadedModels: WhisperModelId[];
+  /** What the downloaded models take on disk, together. */
+  downloadedBytes: number;
 }
 
 export interface TranscribeOptions {
@@ -126,23 +128,56 @@ export class SpeechService {
   /** What the renderer needs to decide whether to offer the mic. */
   async getAvailability(): Promise<SpeechAvailability> {
     const binary = WhisperPaths.findBundledBinary();
-    if (!binary) return { available: false, downloadedModels: [] };
+    if (!binary) return { available: false, downloadedModels: [], downloadedBytes: 0 };
 
     const downloadedModels: WhisperModelId[] = [];
+    let downloadedBytes = 0;
     let entries: string[];
     try {
       entries = await fsp.readdir(this.modelsDir());
     } catch {
       // No cache directory yet is the normal first-run state.
-      return { available: true, downloadedModels };
+      return { available: true, downloadedModels, downloadedBytes };
     }
 
     for (const entry of entries) {
       const match = /^ggml-(.+)\.bin$/.exec(entry);
       if (!match || !isWhisperModelId(match[1])) continue;
-      if (await this.isModelUsable(match[1])) downloadedModels.push(match[1]);
+      if (!(await this.isModelUsable(match[1]))) continue;
+      downloadedModels.push(match[1]);
+      downloadedBytes += (await fsp.stat(this.modelPath(match[1]))).size;
     }
-    return { available: true, downloadedModels };
+    return { available: true, downloadedModels, downloadedBytes };
+  }
+
+  /**
+   * Delete every downloaded model but those kept — the one dictation uses,
+   * or none with dictation off — and what an interrupted download left.
+   * Each is 75 to 466 MB, and nothing else ever deleted one. A model being
+   * downloaded is left alone; one that cannot be deleted (open on Windows
+   * while a transcription runs) is left for the next time. Returns those
+   * deleted.
+   */
+  async removeModelsExcept(keep: readonly WhisperModelId[]): Promise<WhisperModelId[]> {
+    let entries: string[];
+    try {
+      entries = await fsp.readdir(this.modelsDir());
+    } catch {
+      return [];
+    }
+    const removed: WhisperModelId[] = [];
+    for (const entry of entries) {
+      const model = /^ggml-(.+?)\.bin(?:\.\d+\.partial)?$/.exec(entry)?.[1];
+      if (!model || !isWhisperModelId(model) || keep.includes(model) || this.downloads.has(model)) continue;
+      try {
+        await fsp.rm(path.join(this.modelsDir(), entry), { force: true });
+        if (entry.endsWith('.bin')) removed.push(model);
+      } catch (error) {
+        logger.warn('Could not delete a whisper model; left for the next time', { entry, error });
+      }
+    }
+    if (removed.length > 0) logger.info('Deleted whisper models no longer used', { removed, kept: keep });
+    return removed;
   }
 
   /**

@@ -593,6 +593,8 @@ const electronAPI: ElectronAPI = {
   speech: {
     getAvailability: () => ipcRenderer.invoke(IPC_CHANNELS.SPEECH_GET_AVAILABILITY),
 
+    removeModelsExcept: (keep) => ipcRenderer.invoke(IPC_CHANNELS.SPEECH_REMOVE_MODELS_EXCEPT, keep),
+
     transcribe: (wav, model, language) =>
       ipcRenderer.invoke(IPC_CHANNELS.SPEECH_TRANSCRIBE, wav, model, language),
 

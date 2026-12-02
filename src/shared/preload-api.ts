@@ -527,7 +527,9 @@ export interface ElectronAPI {
   /** Local speech-to-text through the bundled whisper binary */
   speech: {
     /** Whether dictation is available in this build, and which models are cached */
-    getAvailability: () => Promise<{ available: boolean; downloadedModels: WhisperModelId[] }>;
+    getAvailability: () => Promise<{ available: boolean; downloadedModels: WhisperModelId[]; downloadedBytes: number }>;
+    /** Delete the downloaded models but those kept; returns those deleted. */
+    removeModelsExcept: (keep: WhisperModelId[]) => Promise<WhisperModelId[]>;
     /** Transcribe 16-bit PCM WAV audio to text */
     transcribe: (
       wav: ArrayBuffer,

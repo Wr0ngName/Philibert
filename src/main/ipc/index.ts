@@ -20,6 +20,7 @@
 
 import { BrowserWindow, ipcMain } from 'electron';
 
+import { whisperModelsToKeep } from '../../shared/speech';
 import { IPC_CHANNELS } from '../../shared/types';
 import { ValidationError, ERROR_CODES } from '../errors';
 import AuthService from '../services/AuthService';
@@ -158,6 +159,7 @@ const REGISTERED_CHANNELS = {
     IPC_CHANNELS.UPDATE_INSTALL,
     IPC_CHANNELS.SPEECH_GET_AVAILABILITY,
     IPC_CHANNELS.SPEECH_TRANSCRIBE,
+    IPC_CHANNELS.SPEECH_REMOVE_MODELS_EXCEPT,
     IPC_CHANNELS.ABOUT_GET_INFO,
     IPC_CHANNELS.CLIPBOARD_WRITE_TEXT,
   ] as const,
@@ -286,7 +288,12 @@ export function setupIPC(
     const stopSessionsWatch = setupClaudeSessionsIPC(getMainWindow, conversationService);
     setupConversationIPC(conversationService, claudeService, notificationService, configService);
     setupUpdateIPC(updateService);
-    setupSpeechIPC(getMainWindow);
+    const speechService = setupSpeechIPC(getMainWindow);
+    // Models downloaded before unused ones were deleted, or left by a
+    // dictation turned off while the app was not running: gone at start.
+    void configService.getConfig()
+      .then((config) => speechService.removeModelsExcept(whisperModelsToKeep(config)))
+      .catch((error) => logger.warn('Could not delete the unused whisper models', { error }));
     setupAboutIPC();
     setupWindowIPC();
     setupLogIPC();

@@ -218,6 +218,15 @@ export function whisperModelForLanguage(id: WhisperModelId, language: string): W
 }
 
 /**
+ * The models to keep downloaded: the one dictation transcribes with — the
+ * variant that fits the language (whisperModelForLanguage) — or none while
+ * dictation is off. Any other is deleted (SpeechService.removeModelsExcept).
+ */
+export function whisperModelsToKeep(settings: { speechEnabled: boolean; speechModel: WhisperModelId; speechLanguage: string }): WhisperModelId[] {
+  return settings.speechEnabled ? [whisperModelForLanguage(settings.speechModel, settings.speechLanguage)] : [];
+}
+
+/**
  * The dictation language to start with for a locale (`fr-FR`, `pt-BR`): its
  * language when whisper has it, detected otherwise.
  */

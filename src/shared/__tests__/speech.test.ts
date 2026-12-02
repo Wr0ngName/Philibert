@@ -197,3 +197,12 @@ describe('whisperLanguageName', () => {
     }
   });
 });
+
+describe('whisperModelsToKeep', () => {
+  it('keeps the model dictation transcribes with, none while it is off', async () => {
+    const { whisperModelsToKeep } = await import('../speech');
+    expect(whisperModelsToKeep({ speechEnabled: true, speechModel: 'small', speechLanguage: 'en' })).toEqual(['small.en']);
+    expect(whisperModelsToKeep({ speechEnabled: true, speechModel: 'base.en', speechLanguage: 'auto' })).toEqual(['base']);
+    expect(whisperModelsToKeep({ speechEnabled: false, speechModel: 'base', speechLanguage: 'fr' })).toEqual([]);
+  });
+});

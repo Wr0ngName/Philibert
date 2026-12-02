@@ -26,10 +26,10 @@ import { sandboxListLines, unsandboxedByDefaultWarning } from '@shared/sandbox';
 import { SHELL_TOOLS } from '@shared/session-permissions';
 import {
   DEFAULT_WHISPER_MODEL, WHISPER_AUTO_LANGUAGE, WHISPER_LANGUAGES,
-  whisperLanguageForLocale, whisperLanguageName, whisperModelForLanguage, whisperModelsFor,
+  whisperLanguageForLocale, whisperLanguageName, whisperModelForLanguage, whisperModelsFor, whisperModelsToKeep,
 } from '@shared/speech';
 import type { ClaudeCodePromptMode } from '@shared/system-prompt';
-import { ref, computed, nextTick, watch, onMounted } from 'vue';
+import { ref, computed, nextTick, watch } from 'vue';
 import { storeToRefs } from 'pinia';
 
 import { SETTINGS_DIALOG_SIZE } from '../../constants/layout';
@@ -296,6 +296,8 @@ const authFormRef = ref<InstanceType<typeof AuthForm>>();
 /** Whether this build ships a whisper binary, and which models are cached. */
 const speechAvailable = ref(false);
 const downloadedModels = ref<WhisperModelId[]>([]);
+/** What the downloaded models take on disk. */
+const downloadedModelBytes = ref(0);
 
 /** The languages dictation takes, each named in the user's own language, detected first. */
 const speechLanguageOptions = computed(() => {
@@ -342,11 +344,21 @@ function setSpeechEnabled(on: boolean): void {
   }
 }
 
-onMounted(async () => {
+/** Read at each opening: models are downloaded by dictating, and deleted by saving. */
+async function loadSpeechAvailability(): Promise<void> {
   const availability = await window.electron.speech.getAvailability();
   speechAvailable.value = availability.available;
   downloadedModels.value = availability.downloadedModels;
-});
+  downloadedModelBytes.value = availability.downloadedBytes;
+}
+
+watch(
+  () => props.open,
+  (isOpen) => {
+    if (isOpen) void loadSpeechAvailability();
+  },
+  { immediate: true },
+);
 
 /** Download size as whole megabytes — exact bytes are noise at this scale. */
 function formatModelSize(bytes: number): string {
@@ -629,6 +641,16 @@ async function saveSettings() {
   await settingsStore.setSpeechEnabled(localSpeechEnabled.value);
   await settingsStore.setSpeechModel(localSpeechModel.value);
   await settingsStore.setSpeechLanguage(localSpeechLanguage.value);
+  // Only the model dictation uses stays on disk; none with it off.
+  try {
+    await window.electron.speech.removeModelsExcept(whisperModelsToKeep({
+      speechEnabled: localSpeechEnabled.value,
+      speechModel: localSpeechModel.value,
+      speechLanguage: localSpeechLanguage.value,
+    }));
+  } catch (error) {
+    logger.warn('Could not delete the unused whisper models', { error });
+  }
 
   emit('close');
 }
@@ -1234,7 +1256,11 @@ function cancel() {
                 </div>
                 <div class="text-xs text-surface-500 dark:text-surface-400">
                   Transcribed on this machine — the recording is never uploaded.
-                  The first use downloads the selected model.
+                  The first use downloads the model; turning dictation off or changing the model deletes it.
+                  <span
+                    v-if="downloadedModelBytes > 0"
+                    class="speech-downloaded"
+                  >Downloaded now: {{ formatModelSize(downloadedModelBytes) }}.</span>
                 </div>
               </div>
               <ToggleSwitch

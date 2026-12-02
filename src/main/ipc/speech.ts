@@ -29,8 +29,13 @@ export function setupSpeechIPC(
       logger.error('Failed to read speech availability', { error });
       // Availability is a question the UI asks on mount; a failure here should
       // hide the button, not break the window.
-      return { available: false, downloadedModels: [] };
+      return { available: false, downloadedModels: [], downloadedBytes: 0 };
     }
+  });
+
+  ipcMain.handle(IPC_CHANNELS.SPEECH_REMOVE_MODELS_EXCEPT, async (_event, keep: unknown) => {
+    const models = Array.isArray(keep) ? keep.filter(isWhisperModelId) : [];
+    return speechService.removeModelsExcept(models);
   });
 
   ipcMain.handle(

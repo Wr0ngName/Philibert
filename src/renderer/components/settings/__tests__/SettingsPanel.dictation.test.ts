@@ -23,6 +23,7 @@ import { useSettingsStore } from '../../../stores/settings';
 import { fakeElectron, mountSettings } from './support/settings-boundary';
 
 const configApi = { set: vi.fn() };
+const removeModels = vi.fn().mockResolvedValue([]);
 
 type Panel = ReturnType<typeof mountSettings>;
 let wrapper: Panel | null = null;
@@ -51,8 +52,15 @@ const saved = () => Object.assign({}, ...configApi.set.mock.calls.map(([partial]
 beforeEach(() => {
   setActivePinia(createPinia());
   vi.clearAllMocks();
+  removeModels.mockResolvedValue([]);
   configApi.set.mockResolvedValue(undefined);
-  fakeElectron({ config: configApi, speech: { getAvailability: vi.fn().mockResolvedValue({ available: true, downloadedModels: [] }) } });
+  fakeElectron({
+    config: configApi,
+    speech: {
+      getAvailability: vi.fn().mockResolvedValue({ available: true, downloadedModels: ['base', 'tiny.en'], downloadedBytes: 220 * 1024 * 1024 }),
+      removeModelsExcept: removeModels,
+    },
+  });
   useSettingsStore().config = { ...DEFAULT_CONFIG, speechEnabled: true, speechLanguage: 'fr', speechModel: 'base' };
 });
 
@@ -116,6 +124,53 @@ describe('dictation in Settings', () => {
     expect(language(panel).element.value).toBe('pt');
     await save(panel);
     expect(saved()).toMatchObject({ speechEnabled: true, speechLanguage: 'pt', speechModel: 'base' });
+  });
+
+  // Asked: "if disabling dictation or switching model, previous model is
+  // removed or not?" It was not; each one stayed, 75 to 466 MB.
+  describe('the downloaded models', () => {
+    // In the app it said nothing: read once, at start, before any was downloaded.
+    it('reads what they take again at each opening', async () => {
+      const availability = (window as unknown as { electron: { speech: { getAvailability: ReturnType<typeof vi.fn> } } }).electron.speech.getAvailability;
+      availability.mockResolvedValue({ available: true, downloadedModels: [], downloadedBytes: 0 });
+      const panel = mountSettings(false);
+      wrapper = panel;
+      await flushPromises();
+      availability.mockResolvedValue({ available: true, downloadedModels: ['base'], downloadedBytes: 142 * 1024 * 1024 });
+      await panel.setProps({ open: true });
+      await flushPromises();
+      await panel.findAll('[role="tab"]').find((t) => t.text() === 'Discussions')!.trigger('click');
+      await flushPromises();
+      expect(panel.find('.speech-downloaded').text()).toBe('Downloaded now: 142 MB.');
+    });
+
+    it('says what they take, and that a change deletes them', async () => {
+      const panel = await open();
+      expect(panel.find('.speech-downloaded').text()).toBe('Downloaded now: 220 MB.');
+      expect(panel.text()).toContain('turning dictation off or changing the model deletes it');
+    });
+
+    it('keeps only the model dictation uses when saved', async () => {
+      const panel = await open();
+      await language(panel).setValue('en');
+      await save(panel);
+      expect(removeModels).toHaveBeenCalledWith(['base.en']);
+    });
+
+    it('keeps none when dictation is turned off', async () => {
+      const panel = await open();
+      await microphone(panel).trigger('click');
+      await flushPromises();
+      await save(panel);
+      expect(removeModels).toHaveBeenCalledWith([]);
+    });
+
+    it('keeps the multilingual one for a dictation set up before the language picker, as transcribing uses it', async () => {
+      useSettingsStore().config = { ...DEFAULT_CONFIG, speechEnabled: true, speechModel: 'base.en', speechLanguage: 'auto' };
+      const panel = await open();
+      await save(panel);
+      expect(removeModels).toHaveBeenCalledWith(['base']);
+    });
   });
 
   it('keeps a language set by hand before this list, as typed', async () => {
