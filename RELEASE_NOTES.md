@@ -16,7 +16,7 @@ shows it too. Earlier notes are in this file at their tag
 (`git show v0.31.0:RELEASE_NOTES.md`). Each bullet on one line: the app shows
 a line break inside a bullet as one.
 
-## 0.32.5
+## 0.32.6
 
 - **New:** commands run sandboxed, in the allowed folders and sites only. Linux needs bubblewrap and socat.
 - **New:** one list of folders Claude may change; a sandboxed command asks before reaching a new site.
