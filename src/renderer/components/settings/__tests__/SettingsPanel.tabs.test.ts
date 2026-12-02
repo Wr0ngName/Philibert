@@ -191,10 +191,9 @@ describe('settings tabs', () => {
     wrapper = mountPanel();
     await flushPromises();
     const changed = () => wrapper!.find('.advanced-settings-changed');
-    // Hidden, still in force: said, rather than left out of sight.
-    expect(changed().text()).toContain('2 changed from the defaults');
-    expect(changed().text()).toContain('Update channel');
-    expect(changed().text()).toContain('Log level');
+    // Hidden, still in force: counted, and named on hover, rather than left out of sight.
+    expect(changed().text()).toBe('2');
+    expect(changed().attributes('title')).toBe('Changed from the defaults, still in force: Update channel, Log level');
 
     await wrapper.find('[data-testid="advanced-settings-toggle"]').trigger('click');
     await flushPromises();

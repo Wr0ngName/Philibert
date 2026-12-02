@@ -732,23 +732,22 @@ function cancel() {
 
         <!-- What most people never need to change, shown on demand. Applied at
              once: it shows settings rather than being one. -->
-        <div class="settings-advanced-switch mt-auto pt-3 border-t border-surface-200 dark:border-surface-700">
-          <div class="flex items-center justify-between gap-2 px-3">
-            <span class="text-sm text-surface-600 dark:text-surface-400">Advanced settings</span>
-            <ToggleSwitch
-              :model-value="advanced"
-              label="Toggle advanced settings"
-              data-testid="advanced-settings-toggle"
-              @update:model-value="setAdvanced"
-            />
-          </div>
-          <p
+        <div class="settings-advanced-switch mt-auto pt-3 border-t border-surface-200 dark:border-surface-700 flex items-center gap-2 px-3">
+          <span class="text-sm text-surface-600 dark:text-surface-400 whitespace-nowrap">Advanced</span>
+          <!-- Hidden, still in force: how many, named on hover — one line. -->
+          <span
             v-if="!advanced && changedAdvanced.length > 0"
-            class="advanced-settings-changed px-3 mt-1 text-xs text-amber-700 dark:text-amber-300"
-            :title="changedAdvanced.join(', ')"
-          >
-            {{ changedAdvanced.length }} changed from the default{{ changedAdvanced.length > 1 ? 's' : '' }}, still in force: {{ changedAdvanced.join(', ') }}.
-          </p>
+            class="advanced-settings-changed px-1.5 rounded-full text-xs bg-amber-100 dark:bg-amber-900/40 text-amber-700 dark:text-amber-300"
+            :title="`Changed from the default${changedAdvanced.length > 1 ? 's' : ''}, still in force: ${changedAdvanced.join(', ')}`"
+            :aria-label="`${changedAdvanced.length} advanced setting${changedAdvanced.length > 1 ? 's' : ''} changed from the default${changedAdvanced.length > 1 ? 's' : ''}: ${changedAdvanced.join(', ')}`"
+          >{{ changedAdvanced.length }}</span>
+          <ToggleSwitch
+            class="ml-auto"
+            :model-value="advanced"
+            label="Toggle advanced settings"
+            data-testid="advanced-settings-toggle"
+            @update:model-value="setAdvanced"
+          />
         </div>
       </div>
 
