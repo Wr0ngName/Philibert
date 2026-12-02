@@ -23,7 +23,7 @@ a line break inside a bullet as one.
 - **New:** "Edit without asking" switch, and every permission in force listed, in the shield menu.
 - **New:** approval card with Deny, Allow, and a menu saying exactly what each option allows.
 - **New:** "Advanced settings" switch: everyday settings shown, the rest and the Tools tab once on.
-- **New:** dictation language picked by name, with only the models that fit it.
+- **New:** dictation language picked by name; its model downloads on Save, and unused ones are deleted.
 - **New:** each discussion keeps its own unsent text and images when you switch to another.
 - **Changed:** discussions are archived after 2 weeks by default, while they can still be brought back.
 - **Fixed:** removing a permission really removes it; "Allow for this session" allows only what it names.
