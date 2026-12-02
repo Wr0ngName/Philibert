@@ -156,6 +156,53 @@ export const WHISPER_SAMPLE_RATE = 16000;
 /** Language value meaning "let whisper detect it". */
 export const WHISPER_AUTO_LANGUAGE = 'auto';
 
+/**
+ * The languages whisper transcribes, by the code its `-l` takes, in its own
+ * order (whisper.cpp's g_lang table, read from the shipped v1.9.5 binary:
+ * the same 100, Cantonese last). Named for the user by Intl.DisplayNames, so
+ * nobody has to know the code.
+ */
+export const WHISPER_LANGUAGES: readonly string[] = [
+  'en', 'zh', 'de', 'es', 'ru', 'ko', 'fr', 'ja', 'pt', 'tr', 'pl', 'ca', 'nl', 'ar', 'sv', 'it', 'id', 'hi',
+  'fi', 'vi', 'he', 'uk', 'el', 'ms', 'cs', 'ro', 'da', 'hu', 'ta', 'no', 'th', 'ur', 'hr', 'bg', 'lt', 'la',
+  'mi', 'ml', 'cy', 'sk', 'te', 'fa', 'lv', 'bn', 'sr', 'az', 'sl', 'kn', 'et', 'mk', 'br', 'eu', 'is', 'hy',
+  'ne', 'mn', 'bs', 'kk', 'sq', 'sw', 'gl', 'mr', 'pa', 'si', 'km', 'sn', 'yo', 'so', 'af', 'oc', 'ka', 'be',
+  'tg', 'sd', 'gu', 'am', 'yi', 'lo', 'uz', 'fo', 'ht', 'ps', 'tk', 'nn', 'mt', 'sa', 'lb', 'my', 'bo', 'tl',
+  'mg', 'as', 'tt', 'haw', 'ln', 'ha', 'ba', 'jw', 'su', 'yue',
+];
+
+/** The language whisper is told for English: the one the English-only models take. */
+const ENGLISH = 'en';
+
+/** A model's size, the same in its English-only and multilingual variants: `base` for `base.en`. */
+function sizeOf(id: WhisperModelId): string {
+  return id.replace(/\.en$/, '');
+}
+
+/**
+ * The models that fit a language: the English-only ones for English, which
+ * are more accurate at the same size; the multilingual ones for any other
+ * language, or when it is detected. One per size, smallest first.
+ */
+export function whisperModelsFor(language: string): readonly WhisperModel[] {
+  return WHISPER_MODELS.filter((m) => m.englishOnly === (language === ENGLISH));
+}
+
+/** A model of the same size that fits the language (whisperModelsFor): itself when it does. */
+export function whisperModelForLanguage(id: WhisperModelId, language: string): WhisperModelId {
+  const fitting = whisperModelsFor(language);
+  return fitting.find((m) => m.id === id)?.id ?? fitting.find((m) => sizeOf(m.id) === sizeOf(id))?.id ?? fitting[0].id;
+}
+
+/**
+ * The dictation language to start with for a locale (`fr-FR`, `pt-BR`): its
+ * language when whisper has it, detected otherwise.
+ */
+export function whisperLanguageForLocale(locale: string): string {
+  const language = locale.toLowerCase().split(/[-_]/)[0];
+  return WHISPER_LANGUAGES.includes(language) ? language : WHISPER_AUTO_LANGUAGE;
+}
+
 /** Outcome of a transcription attempt. */
 export interface TranscriptionResult {
   /** The transcribed text, trimmed. Empty when the audio held no speech. */

@@ -57,7 +57,7 @@ beforeEach(() => {
   };
   conversation = { projectFolders: vi.fn().mockResolvedValue({ active: [THERE], archived: [] }) };
   fakeElectron({ files, mcp, conversation });
-  useSettingsStore().config = { ...DEFAULT_CONFIG, workingDirectory: HERE };
+  useSettingsStore().config = { ...DEFAULT_CONFIG, advancedSettings: true, workingDirectory: HERE };
 });
 
 afterEach(() => {
@@ -106,7 +106,7 @@ describe('the working folder', () => {
   });
 
   it('offers no project settings without a folder', async () => {
-    useSettingsStore().config = { ...DEFAULT_CONFIG, workingDirectory: '' };
+    useSettingsStore().config = { ...DEFAULT_CONFIG, advancedSettings: true, workingDirectory: '' };
     const shell = await mountShell();
 
     expect(shell.find('.working-directory-settings').exists()).toBe(false);

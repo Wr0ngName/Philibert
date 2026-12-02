@@ -34,6 +34,8 @@ const conversationsStore = useConversationsStore();
 const {
   switchModelsOnFlag,
   strictModelEnforcement,
+  // Thinking, effort and session behaviour are advanced settings (@shared/advanced-settings).
+  advancedSettings,
 } = storeToRefs(settingsStore);
 
 // The model, effort and thinking mode of the discussion on screen: each has
@@ -625,226 +627,231 @@ onUnmounted(() => {
              the window, which has room for a sentence. The picker shows only
              the compact amber tint on the button plus its tooltip. -->
 
-        <!-- Model options separator -->
-        <div class="h-px bg-surface-200 dark:bg-surface-700 my-1" />
+        <!-- Thinking, effort and how a session handles models: advanced
+             settings (@shared/advanced-settings), at their defaults unless
+             changed there. -->
+        <template v-if="advancedSettings">
+          <!-- Model options separator -->
+          <div class="h-px bg-surface-200 dark:bg-surface-700 my-1" />
 
-        <!-- Extended Thinking toggle -->
-        <button
-          class="w-full px-3 py-2 text-left text-sm hover:bg-surface-50 dark:hover:bg-surface-700 transition-colors"
-          @click.stop="toggleThinking"
-        >
-          <div class="flex items-center gap-2">
-            <span class="shrink-0 w-4 h-4 flex items-center justify-center">
-              <Icon
-                v-if="thinkingMode === 'auto'"
-                name="check"
-                size="sm"
-                class="text-primary-500"
-              />
-            </span>
-            <div class="flex-1 min-w-0">
-              <div class="font-medium text-surface-800 dark:text-surface-200">
-                Extended Thinking
-              </div>
-              <div class="text-xs text-surface-500 dark:text-surface-400">
-                {{ thinkingMode === 'auto' ? 'Auto — Claude decides when to think' : 'Disabled — saves tokens' }}
-              </div>
-            </div>
-          </div>
-        </button>
-
-        <!-- Reasoning effort, as a submenu rather than five rows inline. The
-             levels come from the SDK per model (supportedEffortLevels), never
-             hardcoded, so the row is absent for a model that takes none. -->
-        <div
-          v-if="availableEffortLevels.length > 0"
-          class="relative"
-          @mouseenter="openSubmenu(EFFORT_SUBMENU)"
-          @mouseleave="closeSubmenu()"
-        >
+          <!-- Extended Thinking toggle -->
           <button
             class="w-full px-3 py-2 text-left text-sm hover:bg-surface-50 dark:hover:bg-surface-700 transition-colors"
-            @focus="openSubmenu(EFFORT_SUBMENU)"
-            @blur="closeSubmenu()"
+            @click.stop="toggleThinking"
           >
             <div class="flex items-center gap-2">
-              <span class="shrink-0 w-4 h-4" />
+              <span class="shrink-0 w-4 h-4 flex items-center justify-center">
+                <Icon
+                  v-if="thinkingMode === 'auto'"
+                  name="check"
+                  size="sm"
+                  class="text-primary-500"
+                />
+              </span>
               <div class="flex-1 min-w-0">
                 <div class="font-medium text-surface-800 dark:text-surface-200">
-                  Reasoning effort
+                  Extended Thinking
                 </div>
-                <div class="text-xs text-surface-500 dark:text-surface-400 truncate">
-                  {{ effortSummary }}
+                <div class="text-xs text-surface-500 dark:text-surface-400">
+                  {{ thinkingMode === 'auto' ? 'Auto — Claude decides when to think' : 'Disabled — saves tokens' }}
                 </div>
               </div>
-              <Icon
-                name="chevron-right"
-                size="xs"
-                class="shrink-0 opacity-60"
-              />
             </div>
           </button>
 
+          <!-- Reasoning effort, as a submenu rather than five rows inline. The
+               levels come from the SDK per model (supportedEffortLevels), never
+               hardcoded, so the row is absent for a model that takes none. -->
           <div
-            v-if="openSubmenuKey === EFFORT_SUBMENU"
-            class="absolute right-full top-0 mr-1 z-50 min-w-[240px] max-w-[300px] rounded-lg shadow-lg border border-surface-200 dark:border-surface-700 bg-white dark:bg-surface-800 py-1"
+            v-if="availableEffortLevels.length > 0"
+            class="relative"
             @mouseenter="openSubmenu(EFFORT_SUBMENU)"
             @mouseleave="closeSubmenu()"
           >
-            <div class="px-3 pt-1.5 pb-2 text-xs text-surface-500 dark:text-surface-400 border-b border-surface-200 dark:border-surface-700">
-              How hard Claude thinks before answering. Higher is slower and
-              costs more.
-            </div>
             <button
-              v-for="level in availableEffortLevels"
-              :key="level"
               class="w-full px-3 py-2 text-left text-sm hover:bg-surface-50 dark:hover:bg-surface-700 transition-colors"
-              :class="{ 'bg-primary-50 dark:bg-primary-900/20': level === effectiveEffortLevel }"
-              @click.stop="selectEffortLevel(level)"
+              @focus="openSubmenu(EFFORT_SUBMENU)"
+              @blur="closeSubmenu()"
             >
               <div class="flex items-center gap-2">
-                <span class="shrink-0 w-4 h-4 flex items-center justify-center">
-                  <Icon
-                    v-if="level === effectiveEffortLevel"
-                    name="check"
-                    size="sm"
-                    class="text-primary-500"
-                  />
-                </span>
+                <span class="shrink-0 w-4 h-4" />
                 <div class="flex-1 min-w-0">
                   <div class="font-medium text-surface-800 dark:text-surface-200">
-                    {{ formatEffortLevel(level) }}
+                    Reasoning effort
                   </div>
-                  <div class="text-xs text-surface-500 dark:text-surface-400">
-                    {{ describeEffortLevel(level) }}
+                  <div class="text-xs text-surface-500 dark:text-surface-400 truncate">
+                    {{ effortSummary }}
                   </div>
                 </div>
+                <Icon
+                  name="chevron-right"
+                  size="xs"
+                  class="shrink-0 opacity-60"
+                />
               </div>
             </button>
-            <!-- The stored choice can outrank what this model accepts —
-                 picking Max then switching to a model without it, say. Say so
-                 rather than silently showing the check on a different row. -->
+
             <div
-              v-if="effectiveEffortLevel && effectiveEffortLevel !== effortLevel"
-              class="px-3 pt-1 pb-2 text-xs text-amber-600 dark:text-amber-400"
+              v-if="openSubmenuKey === EFFORT_SUBMENU"
+              class="absolute right-full top-0 mr-1 z-50 min-w-[240px] max-w-[300px] rounded-lg shadow-lg border border-surface-200 dark:border-surface-700 bg-white dark:bg-surface-800 py-1"
+              @mouseenter="openSubmenu(EFFORT_SUBMENU)"
+              @mouseleave="closeSubmenu()"
             >
-              {{ formatEffortLevel(effortLevel) }} isn't available on this model —
-              running at {{ formatEffortLevel(effectiveEffortLevel) }}.
+              <div class="px-3 pt-1.5 pb-2 text-xs text-surface-500 dark:text-surface-400 border-b border-surface-200 dark:border-surface-700">
+                How hard Claude thinks before answering. Higher is slower and
+                costs more.
+              </div>
+              <button
+                v-for="level in availableEffortLevels"
+                :key="level"
+                class="w-full px-3 py-2 text-left text-sm hover:bg-surface-50 dark:hover:bg-surface-700 transition-colors"
+                :class="{ 'bg-primary-50 dark:bg-primary-900/20': level === effectiveEffortLevel }"
+                @click.stop="selectEffortLevel(level)"
+              >
+                <div class="flex items-center gap-2">
+                  <span class="shrink-0 w-4 h-4 flex items-center justify-center">
+                    <Icon
+                      v-if="level === effectiveEffortLevel"
+                      name="check"
+                      size="sm"
+                      class="text-primary-500"
+                    />
+                  </span>
+                  <div class="flex-1 min-w-0">
+                    <div class="font-medium text-surface-800 dark:text-surface-200">
+                      {{ formatEffortLevel(level) }}
+                    </div>
+                    <div class="text-xs text-surface-500 dark:text-surface-400">
+                      {{ describeEffortLevel(level) }}
+                    </div>
+                  </div>
+                </div>
+              </button>
+              <!-- The stored choice can outrank what this model accepts —
+                   picking Max then switching to a model without it, say. Say so
+                   rather than silently showing the check on a different row. -->
+              <div
+                v-if="effectiveEffortLevel && effectiveEffortLevel !== effortLevel"
+                class="px-3 pt-1 pb-2 text-xs text-amber-600 dark:text-amber-400"
+              >
+                {{ formatEffortLevel(effortLevel) }} isn't available on this model —
+                running at {{ formatEffortLevel(effectiveEffortLevel) }}.
+              </div>
             </div>
           </div>
-        </div>
 
-        <!-- Session behaviour, as its own submenu. These two are not model
-             choices and sat in the middle of the model list looking like
-             they were, with one-line labels that did not say what they do.
-             Both only take effect on new sessions, which the old rows never
-             mentioned. -->
-        <div
-          class="relative"
-          @mouseenter="openSubmenu(SESSION_SUBMENU)"
-          @mouseleave="closeSubmenu()"
-        >
-          <button
-            class="w-full px-3 py-2 text-left text-sm hover:bg-surface-50 dark:hover:bg-surface-700 transition-colors"
-            @focus="openSubmenu(SESSION_SUBMENU)"
-            @blur="closeSubmenu()"
-          >
-            <div class="flex items-center gap-2">
-              <span class="shrink-0 w-4 h-4" />
-              <div class="flex-1 min-w-0">
-                <div class="font-medium text-surface-800 dark:text-surface-200">
-                  Session behaviour
-                </div>
-                <div class="text-xs text-surface-500 dark:text-surface-400 truncate">
-                  {{ sessionBehaviourSummary }}
-                </div>
-              </div>
-              <Icon
-                name="chevron-right"
-                size="xs"
-                class="shrink-0 opacity-60"
-              />
-            </div>
-          </button>
-
+          <!-- Session behaviour, as its own submenu. These two are not model
+               choices and sat in the middle of the model list looking like
+               they were, with one-line labels that did not say what they do.
+               Both only take effect on new sessions, which the old rows never
+               mentioned. -->
           <div
-            v-if="openSubmenuKey === SESSION_SUBMENU"
-            class="absolute right-full bottom-0 mr-1 z-50 min-w-[300px] max-w-[340px] rounded-lg shadow-lg border border-surface-200 dark:border-surface-700 bg-white dark:bg-surface-800 py-1"
+            class="relative"
             @mouseenter="openSubmenu(SESSION_SUBMENU)"
             @mouseleave="closeSubmenu()"
           >
-            <div class="px-3 pt-1.5 pb-2 text-xs text-surface-500 dark:text-surface-400 border-b border-surface-200 dark:border-surface-700">
-              How a session handles models. Changes apply to new sessions, not
-              the one already running.
-            </div>
-
-            <!-- switchModelsOnFlag. "Flagged" is the CLI's word for a safety
-                 classifier declining a message; the old label assumed the
-                 reader knew that. -->
             <button
               class="w-full px-3 py-2 text-left text-sm hover:bg-surface-50 dark:hover:bg-surface-700 transition-colors"
-              @click.stop="toggleSwitchModelsOnFlag"
+              @focus="openSubmenu(SESSION_SUBMENU)"
+              @blur="closeSubmenu()"
             >
               <div class="flex items-center gap-2">
-                <span class="shrink-0 w-4 h-4 flex items-center justify-center mt-0.5">
-                  <Icon
-                    v-if="switchModelsOnFlag"
-                    name="check"
-                    size="sm"
-                    class="text-primary-500"
-                  />
-                </span>
+                <span class="shrink-0 w-4 h-4" />
                 <div class="flex-1 min-w-0">
                   <div class="font-medium text-surface-800 dark:text-surface-200">
-                    Continue on another model if one declines
+                    Session behaviour
                   </div>
-                  <div class="text-xs text-surface-500 dark:text-surface-400">
-                    Claude's safety checks occasionally refuse a message.
-                    {{
-                      switchModelsOnFlag
-                        ? 'Currently: Claude Code quietly continues on a different model.'
-                        : 'Currently: the session pauses and tells you instead of switching.'
-                    }}
+                  <div class="text-xs text-surface-500 dark:text-surface-400 truncate">
+                    {{ sessionBehaviourSummary }}
                   </div>
                 </div>
+                <Icon
+                  name="chevron-right"
+                  size="xs"
+                  class="shrink-0 opacity-60"
+                />
               </div>
             </button>
 
-            <!-- strictModelEnforcement via the CLI's availableModels
-                 allowlist. The cost consequence is the part users miss. -->
-            <button
-              class="w-full px-3 py-2 text-left text-sm hover:bg-surface-50 dark:hover:bg-surface-700 transition-colors disabled:opacity-50"
-              :disabled="!selectedModel"
-              :title="!selectedModel ? 'Pick a specific model first — there is nothing to restrict to while Claude Code chooses' : ''"
-              @click.stop="toggleStrictModelEnforcement"
+            <div
+              v-if="openSubmenuKey === SESSION_SUBMENU"
+              class="absolute right-full bottom-0 mr-1 z-50 min-w-[300px] max-w-[340px] rounded-lg shadow-lg border border-surface-200 dark:border-surface-700 bg-white dark:bg-surface-800 py-1"
+              @mouseenter="openSubmenu(SESSION_SUBMENU)"
+              @mouseleave="closeSubmenu()"
             >
-              <div class="flex items-center gap-2">
-                <span class="shrink-0 w-4 h-4 flex items-center justify-center mt-0.5">
-                  <Icon
-                    v-if="strictModelEnforcement"
-                    name="check"
-                    size="sm"
-                    class="text-primary-500"
-                  />
-                </span>
-                <div class="flex-1 min-w-0">
-                  <div class="font-medium text-surface-800 dark:text-surface-200">
-                    Use this model for everything
-                  </div>
-                  <div class="text-xs text-surface-500 dark:text-surface-400">
-                    Background agents and housekeeping (titles, summaries,
-                    classifiers) normally run on cheap Haiku.
-                    {{
-                      strictModelEnforcement
-                        ? 'Currently: they are forced onto your chosen model, which costs more.'
-                        : 'Currently: they use their own models, which is cheaper.'
-                    }}
+              <div class="px-3 pt-1.5 pb-2 text-xs text-surface-500 dark:text-surface-400 border-b border-surface-200 dark:border-surface-700">
+                How a session handles models. Changes apply to new sessions, not
+                the one already running.
+              </div>
+
+              <!-- switchModelsOnFlag. "Flagged" is the CLI's word for a safety
+                   classifier declining a message; the old label assumed the
+                   reader knew that. -->
+              <button
+                class="w-full px-3 py-2 text-left text-sm hover:bg-surface-50 dark:hover:bg-surface-700 transition-colors"
+                @click.stop="toggleSwitchModelsOnFlag"
+              >
+                <div class="flex items-center gap-2">
+                  <span class="shrink-0 w-4 h-4 flex items-center justify-center mt-0.5">
+                    <Icon
+                      v-if="switchModelsOnFlag"
+                      name="check"
+                      size="sm"
+                      class="text-primary-500"
+                    />
+                  </span>
+                  <div class="flex-1 min-w-0">
+                    <div class="font-medium text-surface-800 dark:text-surface-200">
+                      Continue on another model if one declines
+                    </div>
+                    <div class="text-xs text-surface-500 dark:text-surface-400">
+                      Claude's safety checks occasionally refuse a message.
+                      {{
+                        switchModelsOnFlag
+                          ? 'Currently: Claude Code quietly continues on a different model.'
+                          : 'Currently: the session pauses and tells you instead of switching.'
+                      }}
+                    </div>
                   </div>
                 </div>
-              </div>
-            </button>
+              </button>
+
+              <!-- strictModelEnforcement via the CLI's availableModels
+                   allowlist. The cost consequence is the part users miss. -->
+              <button
+                class="w-full px-3 py-2 text-left text-sm hover:bg-surface-50 dark:hover:bg-surface-700 transition-colors disabled:opacity-50"
+                :disabled="!selectedModel"
+                :title="!selectedModel ? 'Pick a specific model first — there is nothing to restrict to while Claude Code chooses' : ''"
+                @click.stop="toggleStrictModelEnforcement"
+              >
+                <div class="flex items-center gap-2">
+                  <span class="shrink-0 w-4 h-4 flex items-center justify-center mt-0.5">
+                    <Icon
+                      v-if="strictModelEnforcement"
+                      name="check"
+                      size="sm"
+                      class="text-primary-500"
+                    />
+                  </span>
+                  <div class="flex-1 min-w-0">
+                    <div class="font-medium text-surface-800 dark:text-surface-200">
+                      Use this model for everything
+                    </div>
+                    <div class="text-xs text-surface-500 dark:text-surface-400">
+                      Background agents and housekeeping (titles, summaries,
+                      classifiers) normally run on cheap Haiku.
+                      {{
+                        strictModelEnforcement
+                          ? 'Currently: they are forced onto your chosen model, which costs more.'
+                          : 'Currently: they use their own models, which is cheaper.'
+                      }}
+                    </div>
+                  </div>
+                </div>
+              </button>
+            </div>
           </div>
-        </div>
+        </template>
       </div>
     </TransitionFade>
 

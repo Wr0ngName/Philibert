@@ -61,7 +61,7 @@ async function openProject(wrapper: Wrapper): Promise<void> {
 beforeEach(() => {
   setActivePinia(createPinia());
   api = fakeElectron({ conversation: { projectFolders: vi.fn().mockResolvedValue({ active: [PROJECT], archived: [] }) } });
-  useSettingsStore().config = { ...DEFAULT_CONFIG, workingDirectory: PROJECT };
+  useSettingsStore().config = { ...DEFAULT_CONFIG, advancedSettings: true, workingDirectory: PROJECT };
 });
 
 afterEach(() => {

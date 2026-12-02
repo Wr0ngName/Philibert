@@ -44,7 +44,7 @@ beforeEach(() => {
   setActivePinia(createPinia());
   api = fakeElectron({ conversation: { projectFolders: vi.fn().mockResolvedValue({ active: [PROJECT], archived: [] }) } });
   useSettingsStore().config = {
-    ...DEFAULT_CONFIG,
+    ...DEFAULT_CONFIG, advancedSettings: true,
     workingDirectory: PROJECT,
     projectSandboxes: {
       [PROJECT]: { allowedDomains: ['a.example'], allowWrite: [] },

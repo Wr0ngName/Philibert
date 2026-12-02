@@ -142,3 +142,34 @@ describe('isGgmlMagic', () => {
     expect(isGgmlMagic(Buffer.alloc(0))).toBe(false);
   });
 });
+
+describe('the dictation languages and the models that fit them', () => {
+  it('lists every language whisper takes, once, detection apart', async () => {
+    const { WHISPER_LANGUAGES } = await import('../speech');
+    expect(WHISPER_LANGUAGES).toHaveLength(100);
+    expect(new Set(WHISPER_LANGUAGES).size).toBe(100);
+    expect(WHISPER_LANGUAGES).not.toContain('auto');
+  });
+
+  it('offers the English-only models for English, the multilingual ones otherwise', async () => {
+    const { whisperModelsFor } = await import('../speech');
+    expect(whisperModelsFor('en').map((m) => m.id)).toEqual(['tiny.en', 'base.en', 'small.en']);
+    expect(whisperModelsFor('fr').map((m) => m.id)).toEqual(['tiny', 'base', 'small']);
+    expect(whisperModelsFor('auto').map((m) => m.id)).toEqual(['tiny', 'base', 'small']);
+  });
+
+  it('keeps the size when the language changes which variant fits', async () => {
+    const { whisperModelForLanguage } = await import('../speech');
+    expect(whisperModelForLanguage('small.en', 'fr')).toBe('small');
+    expect(whisperModelForLanguage('tiny', 'en')).toBe('tiny.en');
+    expect(whisperModelForLanguage('base', 'de')).toBe('base');
+  });
+
+  it("starts in the computer's language when whisper has it, detected otherwise", async () => {
+    const { whisperLanguageForLocale } = await import('../speech');
+    expect(whisperLanguageForLocale('fr-FR')).toBe('fr');
+    expect(whisperLanguageForLocale('pt_BR')).toBe('pt');
+    expect(whisperLanguageForLocale('EN-us')).toBe('en');
+    expect(whisperLanguageForLocale('zz-ZZ')).toBe('auto');
+  });
+});

@@ -1164,6 +1164,11 @@ export interface AppConfig {
   sandbox: SandboxPreferences;
   /** Each project's own additions to the sandbox, by folder; a folder not listed adds none. */
   projectSandboxes: Record<string, ProjectSandboxLists>;
+  /**
+   * Whether the advanced settings are shown (@shared/advanced-settings). Off,
+   * they are hidden, not reset: what was set stays in force.
+   */
+  advancedSettings: boolean;
 }
 
 /**
@@ -1205,12 +1210,16 @@ export const DEFAULT_CONFIG: AppConfig = {
   strictModelEnforcement: false,
   autoContinueAtUsageLimit: true,
   usageLimitWaitDays: 3,
-  autoArchiveDays: 30,
+  // Inside Claude Code's own default session retention (30 days,
+  // CLAUDE_DEFAULT_SESSION_RETENTION_DAYS): an archived discussion can still
+  // be brought back. At 30, every one was archived as its session went.
+  autoArchiveDays: 14,
   claudeCodePrompt: 'auto',
   customInstructions: '',
   projectSystemPrompts: {},
   sandbox: defaultSandboxPreferences(),
   projectSandboxes: {},
+  advancedSettings: false,
 };
 
 // Conversation types

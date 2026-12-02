@@ -68,8 +68,10 @@ afterEach(() => {
 });
 
 describe('settings tabs', () => {
-  // Asked for: the SDK / channel selector belongs with the advanced settings.
-  it('has the execution mode, for a Pro/Max sign-in, in Advanced rather than Account', async () => {
+  // Asked for: no "Advanced" tab where everything landed by default — each
+  // advanced setting in the tab it belongs to, shown once "Advanced settings"
+  // is on. The execution mode is how a subscription is billed: Account.
+  it('has the execution mode, for a Pro/Max sign-in, on the Account page once advanced settings are shown', async () => {
     // Signed in with a subscription: what the selector is offered for.
     fakeElectron({
       config: configApi,
@@ -78,24 +80,37 @@ describe('settings tabs', () => {
     });
     wrapper = mountPanel();
     await flushPromises();
-
     const selector = () => wrapper!.find('.settings-execution-mode');
-    expect(selector().exists()).toBe(true);
-    expect(selector().isVisible(), 'shown on the Account page').toBe(false);
+    expect(selector().exists()).toBe(false);
 
-    await showTab(wrapper, 'Advanced');
+    await wrapper.find('[data-testid="advanced-settings-toggle"]').trigger('click');
+    await flushPromises();
     expect(selector().isVisible()).toBe(true);
     expect(selector().text()).toContain('Execution Mode');
-    expect(wrapper.find(`#${'settings-page-advanced'}`).find('.settings-execution-mode').exists()).toBe(true);
+    expect(wrapper.find('#settings-page-account').find('.settings-execution-mode').exists()).toBe(true);
+  });
+
+  it('has the update channel and log level on the About page once advanced settings are shown', async () => {
+    wrapper = mountPanel();
+    await flushPromises();
+    await showTab(wrapper, 'About');
+    expect(wrapper.find('.settings-about-advanced').exists()).toBe(false);
+
+    await wrapper.find('[data-testid="advanced-settings-toggle"]').trigger('click');
+    await flushPromises();
+    const advanced = wrapper.find('#settings-page-about').find('.settings-about-advanced');
+    expect(advanced.isVisible()).toBe(true);
+    expect(advanced.text()).toContain('Update Channel');
+    expect(advanced.text()).toContain('Log Level');
   });
 
   it('lists its tabs and shows one page at a time, the account first', async () => {
     wrapper = mountPanel();
     await flushPromises();
 
-    // The general ones, then the projects (none here).
+    // The general ones, then the projects (none here). Tools is advanced.
     expect(tabs(wrapper).map((t) => t.text())).toEqual([
-      'Account', 'Appearance', 'Discussions', 'Tools', 'Advanced', 'About', 'No project yet',
+      'Account', 'Appearance', 'Discussions', 'About', 'No project yet',
     ]);
     expect(selected(wrapper)).toEqual(['Account']);
     expect(shownPages(wrapper)).toEqual(['Account']);
@@ -131,7 +146,7 @@ describe('settings tabs', () => {
     await key('Home');
     expect(selected(wrapper)).toEqual(['Account']);
     // Only the selected tab is in the tab order.
-    expect(tabs(wrapper).map((t) => t.attributes('tabindex'))).toEqual(['0', '-1', '-1', '-1', '-1', '-1', '-1']);
+    expect(tabs(wrapper).map((t) => t.attributes('tabindex'))).toEqual(['0', '-1', '-1', '-1', '-1']);
   });
 
   it('opens at the tab a command asked for, once', async () => {
@@ -146,12 +161,48 @@ describe('settings tabs', () => {
     expect(ui.pendingSettingsTab).toBeNull();
 
     // Reopened plainly, it stays where it was left.
-    await showTab(wrapper, 'Advanced');
+    await showTab(wrapper, 'About');
     await wrapper.setProps({ open: false });
     ui.openSettings();
     await wrapper.setProps({ open: true });
     await flushPromises();
-    expect(selected(wrapper)).toEqual(['Advanced']);
+    expect(selected(wrapper)).toEqual(['About']);
+    // Tools, advanced, was listed while open only.
+    expect(tabs(wrapper).map((t) => t.text())).not.toContain('Tools');
+  });
+
+  it('hides the advanced rows of Account and Discussions until advanced settings are shown, and keeps the rest', async () => {
+    wrapper = mountPanel();
+    await flushPromises();
+    const advancedRows = ['#general-prompt-instructions', '#usage-limit-wait', '#auto-archive-after', '.session-retention', '[id^="sandbox-"]'];
+    for (const row of advancedRows) expect(wrapper.find(row).exists(), row).toBe(false);
+    // Everyone's: the switches.
+    expect(wrapper.find('[aria-label="Toggle sandboxing new discussions"]').exists()).toBe(true);
+    expect(wrapper.find('[aria-label="Toggle archiving inactive discussions"]').exists()).toBe(true);
+    expect(wrapper.find('[aria-label="Toggle continuing automatically at usage limit"]').exists()).toBe(true);
+
+    await wrapper.find('[data-testid="advanced-settings-toggle"]').trigger('click');
+    await flushPromises();
+    for (const row of advancedRows) expect(wrapper.find(row).exists(), row).toBe(true);
+  });
+
+  it('shows the Tools tab once advanced settings are shown, and says which hidden ones differ from the defaults', async () => {
+    useSettingsStore().config = { ...DEFAULT_CONFIG, logLevel: 'debug', updateChannel: 'rc' };
+    wrapper = mountPanel();
+    await flushPromises();
+    const changed = () => wrapper!.find('.advanced-settings-changed');
+    // Hidden, still in force: said, rather than left out of sight.
+    expect(changed().text()).toContain('2 changed from the defaults');
+    expect(changed().text()).toContain('Update channel');
+    expect(changed().text()).toContain('Log level');
+
+    await wrapper.find('[data-testid="advanced-settings-toggle"]').trigger('click');
+    await flushPromises();
+    expect(configApi.set).toHaveBeenCalledWith(expect.objectContaining({ advancedSettings: true }));
+    expect(tabs(wrapper).map((t) => t.text())).toEqual([
+      'Account', 'Appearance', 'Discussions', 'Tools', 'About', 'No project yet',
+    ]);
+    expect(changed().exists()).toBe(false);
   });
 
   it('reads the installation details only once About is shown, and again each time', async () => {
@@ -186,6 +237,19 @@ describe('settings tabs', () => {
 });
 
 describe('archiving inactive discussions', () => {
+  // The delay is advanced; the switch is everyone's.
+  beforeEach(() => {
+    useSettingsStore().config = { ...useSettingsStore().config, advancedSettings: true };
+  });
+
+  it('offers only the switch while advanced settings are hidden', async () => {
+    useSettingsStore().config = { ...useSettingsStore().config, advancedSettings: false };
+    wrapper = mountPanel();
+    await flushPromises();
+    expect(archiveSwitch(wrapper).exists()).toBe(true);
+    expect(slider(wrapper).exists()).toBe(false);
+  });
+
   const archiveSwitch = (wrapper: Panel) =>
     wrapper.find('[role="switch"][aria-label="Toggle archiving inactive discussions"]');
   const slider = (wrapper: Panel) => wrapper.find<HTMLInputElement>('#auto-archive-after');
@@ -195,16 +259,20 @@ describe('archiving inactive discussions', () => {
     await flushPromises();
   }
 
-  it('is on at a month by default, the slider running from a week to a year', async () => {
+  // Two weeks: inside Claude Code's default session retention, a month, so an
+  // archived discussion can still be brought back. At a month, the defaults
+  // warned that none could.
+  it('is on at two weeks by default, the slider running from a week to a year', async () => {
     wrapper = mountPanel();
     await flushPromises();
     await showTab(wrapper, 'Discussions');
 
     expect(archiveSwitch(wrapper).attributes('aria-checked')).toBe('true');
-    expect(slider(wrapper).attributes('aria-valuetext')).toBe('1 month');
+    expect(slider(wrapper).attributes('aria-valuetext')).toBe('2 weeks');
     expect(slider(wrapper).attributes('min')).toBe('0');
     expect(slider(wrapper).attributes('max')).toBe('6');
-    expect(wrapper.text()).toContain('After 1 month without a message');
+    expect(wrapper.text()).toContain('After 2 weeks without a message');
+    expect(wrapper.find('.archive-outlives-sessions').exists()).toBe(false);
     const ends = slider(wrapper).element.parentElement!.querySelectorAll('.justify-between span');
     expect([...ends].map((e) => e.textContent)).toEqual(['1 week', '1 year']);
   });
@@ -241,7 +309,7 @@ describe('archiving inactive discussions', () => {
     expect(configApi.set).toHaveBeenCalledWith({ autoArchiveDays: 0 });
   });
 
-  it('turned on from never, starts at a month', async () => {
+  it('turned on from never, starts at two weeks', async () => {
     useSettingsStore().config.autoArchiveDays = 0;
     wrapper = mountPanel();
     await flushPromises();
@@ -249,7 +317,7 @@ describe('archiving inactive discussions', () => {
     expect(archiveSwitch(wrapper).attributes('aria-checked')).toBe('false');
 
     await archiveSwitch(wrapper).trigger('click');
-    expect(slider(wrapper).attributes('aria-valuetext')).toBe('1 month');
+    expect(slider(wrapper).attributes('aria-valuetext')).toBe('2 weeks');
   });
 
   it('leaves the setting as it was on Cancel', async () => {
@@ -262,7 +330,7 @@ describe('archiving inactive discussions', () => {
     await press(wrapper, 'Cancel');
 
     expect(configApi.set).not.toHaveBeenCalledWith({ autoArchiveDays: 7 });
-    expect(useSettingsStore().config.autoArchiveDays).toBe(30);
-    expect(slider(wrapper).attributes('aria-valuetext')).toBe('1 month');
+    expect(useSettingsStore().config.autoArchiveDays).toBe(14);
+    expect(slider(wrapper).attributes('aria-valuetext')).toBe('2 weeks');
   });
 });

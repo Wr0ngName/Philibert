@@ -42,7 +42,7 @@ beforeEach(() => {
   configApi.set.mockResolvedValue(undefined);
   fakeElectron({ config: configApi });
   useSettingsStore().config = {
-    ...DEFAULT_CONFIG,
+    ...DEFAULT_CONFIG, advancedSettings: true,
     sandbox: { enabledByDefault: true, editWithoutAskingByDefault: false, allowedDomains: ['example.com'], allowWrite: ['~/.npm'] },
   };
 });

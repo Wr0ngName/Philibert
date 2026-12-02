@@ -7,6 +7,9 @@
  * Two groups, listed apart: the general settings, the same in every project
  * (`tools` is what every project has), then the project's own settings.
  */
-export const GENERAL_SETTINGS_TABS = ['account', 'appearance', 'discussions', 'tools', 'advanced', 'about'] as const;
+export const GENERAL_SETTINGS_TABS = ['account', 'appearance', 'discussions', 'tools', 'about'] as const;
+
+/** The general tabs only shown once "Advanced settings" is on (@shared/advanced-settings). */
+export const ADVANCED_SETTINGS_TABS: readonly SettingsTab[] = ['tools'];
 export const SETTINGS_TABS = [...GENERAL_SETTINGS_TABS, 'project'] as const;
 export type SettingsTab = (typeof SETTINGS_TABS)[number];

@@ -66,7 +66,7 @@ beforeEach(() => {
     config: configApi,
     claude: claudeApi,
   });
-  useSettingsStore().config = { ...DEFAULT_CONFIG, autoArchiveDays: 14 };
+  useSettingsStore().config = { ...DEFAULT_CONFIG, advancedSettings: true, autoArchiveDays: 14 };
 });
 
 afterEach(() => {
@@ -136,9 +136,9 @@ describe('keeping Claude sessions', () => {
 
     await wrapper.find('[aria-label="Toggle archiving inactive discussions"]').trigger('click');
 
-    // Archiving comes back at the default, a month: sessions are kept past it.
-    expect(archiveLabel(wrapper)).toBe('After 1 month without a message');
-    expect(retentionLabel(wrapper)).toBe('For 2 months');
+    // Archiving comes back at the default, two weeks: sessions are kept past it.
+    expect(archiveLabel(wrapper)).toBe('After 2 weeks without a message');
+    expect(retentionLabel(wrapper)).toBe('For 1 month');
   });
 
   it('warns when the settings as found archive too late to bring anything back', async () => {

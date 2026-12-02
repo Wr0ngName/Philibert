@@ -2,23 +2,32 @@
 /**
  * Settings, one dialog in tabs, listed in two groups: the general ones, the
  * same in every project (the account, how the app looks, the discussions,
- * the tools every project has, the advanced settings and what this
- * installation is made of), then, apart, the projects — the open
+ * the tools every project has and what this installation is made of), then,
+ * apart, the projects — the open
  * discussion's first, marked current, then those of the discussions not
  * archived — each an entry of its own, for what that project has of its own.
  *
  * Every tab stays mounted, hidden when not shown, so Save writes what was
  * changed on any of them, Cancel forgets all of it, and the sign-in form
  * keeps its state while another tab is looked at.
+ *
+ * Under the tabs, "Advanced settings" shows what most people never need to
+ * change (@shared/advanced-settings): the Tools tab, and rows of the other
+ * tabs, each in the tab it belongs to. It is applied at once, not on Save:
+ * it shows settings rather than being one.
  */
 
 import type { AutoArchiveDays, CompletionNotifications, ExecutionMode, LogLevel, SessionRetention, SidebarLayout, UpdateChannel, UsageLimitWaitDays, WhisperModelId, ToolGrant } from '@shared/types';
 import { AUTO_ARCHIVE_DAYS, CLAUDE_DEFAULT_SESSION_RETENTION_DAYS, DEFAULT_CONFIG, SESSION_RETENTION_STOPS, USAGE_LIMIT_WAIT_DAYS } from '@shared/types';
 import type { SettingsTab } from '@shared/settings-tabs';
-import { GENERAL_SETTINGS_TABS, SETTINGS_TABS } from '@shared/settings-tabs';
+import { ADVANCED_SETTINGS_TABS, GENERAL_SETTINGS_TABS, SETTINGS_TABS } from '@shared/settings-tabs';
+import { changedAdvancedSettings } from '@shared/advanced-settings';
 import { sandboxListLines, unsandboxedByDefaultWarning } from '@shared/sandbox';
 import { SHELL_TOOLS } from '@shared/session-permissions';
-import { DEFAULT_WHISPER_MODEL, WHISPER_AUTO_LANGUAGE, WHISPER_MODELS } from '@shared/speech';
+import {
+  DEFAULT_WHISPER_MODEL, WHISPER_AUTO_LANGUAGE, WHISPER_LANGUAGES, WHISPER_MODELS,
+  whisperLanguageForLocale, whisperModelForLanguage, whisperModelsFor,
+} from '@shared/speech';
 import type { ClaudeCodePromptMode } from '@shared/system-prompt';
 import { ref, computed, nextTick, watch, onMounted } from 'vue';
 import { storeToRefs } from 'pinia';
@@ -65,7 +74,6 @@ const TAB_LABELS: Record<SettingsTab, string> = {
   discussions: 'Discussions',
   tools: 'Tools',
   project: 'Project',
-  advanced: 'Advanced',
   about: 'About',
 };
 
@@ -93,9 +101,23 @@ function projectLabel(dir: string, dirs: string[]): string {
   return parent ? `${parent}/${name}` : name;
 }
 
-const generalEntries: NavEntry[] = GENERAL_SETTINGS_TABS.map((tab) => ({
-  id: `settings-tab-${tab}`, tab, dir: null, label: TAB_LABELS[tab],
-}));
+/** Whether the advanced settings are shown (@shared/advanced-settings). */
+const advanced = computed(() => config.value.advancedSettings);
+
+/** The advanced settings changed from their defaults: said by the switch, as they stay in force hidden. */
+const changedAdvanced = computed(() => changedAdvancedSettings(config.value));
+
+function setAdvanced(shown: boolean): void {
+  void settingsStore.setAdvancedSettings(shown);
+}
+
+/**
+ * The general tabs: an advanced one only once the advanced settings are
+ * shown — or while it is the one open, as a command (`/mcp`) opens it.
+ */
+const generalEntries = computed<NavEntry[]>(() => GENERAL_SETTINGS_TABS
+  .filter((tab) => advanced.value || !ADVANCED_SETTINGS_TABS.includes(tab) || tab === activeTab.value)
+  .map((tab) => ({ id: `settings-tab-${tab}`, tab, dir: null, label: TAB_LABELS[tab] })));
 
 /** The projects, the working folder's first; with none, one entry saying so. */
 const projectEntries = computed<NavEntry[]>(() => {
@@ -106,10 +128,10 @@ const projectEntries = computed<NavEntry[]>(() => {
   }));
 });
 
-const entries = computed(() => [...generalEntries, ...projectEntries.value]);
-
 /** The tab shown; kept between opens, so settings reopens where it was left. */
 const activeTab = ref<SettingsTab>(SETTINGS_TABS[0]);
+
+const entries = computed(() => [...generalEntries.value, ...projectEntries.value]);
 const pageScroller = ref<HTMLElement | null>(null);
 
 const tabId = (tab: SettingsTab) => `settings-tab-${tab}`;
@@ -274,7 +296,57 @@ const authFormRef = ref<InstanceType<typeof AuthForm>>();
 /** Whether this build ships a whisper binary, and which models are cached. */
 const speechAvailable = ref(false);
 const downloadedModels = ref<WhisperModelId[]>([]);
-const speechModels = WHISPER_MODELS;
+
+/** The languages dictation takes, each named in the user's own language, detected first. */
+const speechLanguageOptions = computed(() => {
+  const names = new Intl.DisplayNames([navigator.language], { type: 'language' });
+  const name = (code: string) => {
+    try {
+      return names.of(code) ?? code;
+    } catch {
+      return code;
+    }
+  };
+  const languages = WHISPER_LANGUAGES
+    .map((code) => ({ value: code, label: name(code) }))
+    .sort((a, b) => a.label.localeCompare(b.label, navigator.language));
+  // One set by hand before this list, which it does not hold: kept, as typed.
+  const own = localSpeechLanguage.value;
+  const unlisted = own !== WHISPER_AUTO_LANGUAGE && !WHISPER_LANGUAGES.includes(own) ? [{ value: own, label: own }] : [];
+  return [{ value: WHISPER_AUTO_LANGUAGE, label: 'Detect automatically' }, ...unlisted, ...languages];
+});
+
+/**
+ * The models offered: those that fit the language (whisperModelsFor) — one
+ * per size; every one once the advanced settings are shown.
+ */
+const speechModels = computed(() => (advanced.value ? WHISPER_MODELS : whisperModelsFor(localSpeechLanguage.value)));
+
+/** A model's name in the shorter list, where the language says which variant it is. */
+function speechModelLabel(label: string): string {
+  return advanced.value ? label : label.replace(/\s*\(.*\)$/, '');
+}
+
+/** Another language picked: the model follows it, at the same size — unless picked by hand among all. */
+function setSpeechLanguage(language: string): void {
+  localSpeechLanguage.value = language;
+  if (!advanced.value) localSpeechModel.value = whisperModelForLanguage(localSpeechModel.value, language);
+}
+
+/**
+ * Dictation turned on as it was never set up: in the computer's language
+ * when whisper has it, with the model that fits it, rather than English and
+ * detection whatever was spoken.
+ */
+function setSpeechEnabled(on: boolean): void {
+  localSpeechEnabled.value = on;
+  const untouched = localSpeechModel.value === DEFAULT_CONFIG.speechModel && localSpeechLanguage.value === DEFAULT_CONFIG.speechLanguage;
+  if (on && untouched) {
+    const language = whisperLanguageForLocale(navigator.language);
+    localSpeechLanguage.value = language;
+    localSpeechModel.value = whisperModelForLanguage(localSpeechModel.value, language);
+  }
+}
 
 onMounted(async () => {
   const availability = await window.electron.speech.getAvailability();
@@ -562,8 +634,7 @@ async function saveSettings() {
   await settingsStore.setExecutionMode(effectiveMode);
   await settingsStore.setSpeechEnabled(localSpeechEnabled.value);
   await settingsStore.setSpeechModel(localSpeechModel.value);
-  // An empty box means "detect it" rather than an empty language code.
-  await settingsStore.setSpeechLanguage(localSpeechLanguage.value.trim() || WHISPER_AUTO_LANGUAGE);
+  await settingsStore.setSpeechLanguage(localSpeechLanguage.value);
 
   emit('close');
 }
@@ -658,6 +729,27 @@ function cancel() {
             >Current project</span>
           </span>
         </button>
+
+        <!-- What most people never need to change, shown on demand. Applied at
+             once: it shows settings rather than being one. -->
+        <div class="settings-advanced-switch mt-auto pt-3 border-t border-surface-200 dark:border-surface-700">
+          <div class="flex items-center justify-between gap-2 px-3">
+            <span class="text-sm text-surface-600 dark:text-surface-400">Advanced settings</span>
+            <ToggleSwitch
+              :model-value="advanced"
+              label="Toggle advanced settings"
+              data-testid="advanced-settings-toggle"
+              @update:model-value="setAdvanced"
+            />
+          </div>
+          <p
+            v-if="!advanced && changedAdvanced.length > 0"
+            class="advanced-settings-changed px-3 mt-1 text-xs text-amber-700 dark:text-amber-300"
+            :title="changedAdvanced.join(', ')"
+          >
+            {{ changedAdvanced.length }} changed from the default{{ changedAdvanced.length > 1 ? 's' : '' }}, still in force: {{ changedAdvanced.join(', ') }}.
+          </p>
+        </div>
       </div>
 
       <div
@@ -697,7 +789,10 @@ function cancel() {
                 label="Toggle continuing automatically at usage limit"
               />
             </div>
-            <div class="usage-limit-wait mt-3 p-3 rounded-lg border border-surface-300 dark:border-surface-600">
+            <div
+              v-if="advanced"
+              class="usage-limit-wait mt-3 p-3 rounded-lg border border-surface-300 dark:border-surface-600"
+            >
               <label
                 for="usage-limit-wait"
                 class="block text-sm text-surface-700 dark:text-surface-300 mb-2"
@@ -729,6 +824,39 @@ function cancel() {
                   No longer than discussions are kept out of the archive: {{ daysLabel(longestUsageLimitWait) }}.
                 </span>
               </div>
+            </div>
+          </div>
+
+          <!-- Execution Mode (OAuth/Pro/Max users only) -->
+          <div
+            v-if="advanced && isOAuthUser"
+            class="settings-execution-mode"
+          >
+            <label class="block text-sm font-medium text-surface-700 dark:text-surface-300 mb-2">
+              Execution Mode
+            </label>
+            <div class="flex gap-2">
+              <button
+                v-for="option in executionModeOptions"
+                :key="option.value"
+                :class="['flex-1 px-4 py-2 rounded-lg border text-sm font-medium transition-colors text-left', choiceClasses(localExecutionMode === option.value)]"
+                @click="localExecutionMode = option.value"
+              >
+                <div class="font-medium">
+                  {{ option.label }}
+                </div>
+                <div class="text-xs opacity-75">
+                  {{ option.description }}
+                </div>
+              </button>
+            </div>
+            <div
+              v-if="localExecutionMode === 'channel'"
+              class="mt-2 p-3 rounded-lg bg-amber-50 dark:bg-amber-900/20 border border-amber-200 dark:border-amber-800 text-xs text-amber-800 dark:text-amber-200"
+            >
+              Channel mode uses your Pro/Max subscription for billing with no credit cap.
+              Trade-offs: no real-time streaming (replies arrive complete), no mid-session model switching.
+              Takes effect on the next new conversation.
             </div>
           </div>
         </div>
@@ -838,7 +966,7 @@ function cancel() {
           class="space-y-6"
         >
           <!-- What Claude is told before the first message -->
-          <div>
+          <div v-if="advanced">
             <label class="block text-sm font-medium text-surface-700 dark:text-surface-300 mb-2">
               Instructions
             </label>
@@ -867,7 +995,7 @@ function cancel() {
                   </div>
                   <div class="text-xs text-surface-500 dark:text-surface-400 mt-1">
                     Claude's shell commands (Bash, PowerShell) can change files only in the discussion's folder and the
-                    folders below, and reach only the sites below or those you allow when asked: the operating system
+                    folders you allow, and reach only the sites you allow — asked for any other: the operating system
                     enforces it. Not sandboxed, a command can change any of your files.
                   </div>
                   <WindowsSandboxSetup v-if="isWindows" />
@@ -933,16 +1061,18 @@ function cancel() {
                   </Button>
                 </div>
               </div>
-              <SandboxListFields
-                v-model:domains="localSandboxDomains"
-                v-model:write="localSandboxWrite"
-                id-prefix="sandbox"
-                whose="sandboxed commands"
-                folders-label="Folders Claude may change, besides the discussion's own"
-              />
-              <p class="text-xs text-surface-500 dark:text-surface-400">
-                For every project. A project can add its own sites and folders, for its discussions only, in its settings.
-              </p>
+              <template v-if="advanced">
+                <SandboxListFields
+                  v-model:domains="localSandboxDomains"
+                  v-model:write="localSandboxWrite"
+                  id-prefix="sandbox"
+                  whose="sandboxed commands"
+                  folders-label="Folders Claude may change, besides the discussion's own"
+                />
+                <p class="text-xs text-surface-500 dark:text-surface-400">
+                  For every project. A project can add its own sites and folders, for its discussions only, in its settings.
+                </p>
+              </template>
             </div>
           </div>
 
@@ -967,7 +1097,7 @@ function cancel() {
                 />
               </div>
               <div
-                v-if="autoArchiveOn"
+                v-if="autoArchiveOn && advanced"
                 class="mt-4"
               >
                 <label
@@ -993,7 +1123,10 @@ function cancel() {
               </div>
 
               <!-- How long Claude Code keeps sessions -->
-              <div class="session-retention mt-4 pt-4 border-t border-surface-200 dark:border-surface-700">
+              <div
+                v-if="advanced"
+                class="session-retention mt-4 pt-4 border-t border-surface-200 dark:border-surface-700"
+              >
                 <div class="text-sm font-medium text-surface-700 dark:text-surface-300">
                   Keep Claude's sessions
                 </div>
@@ -1112,49 +1245,60 @@ function cancel() {
                 </div>
               </div>
               <ToggleSwitch
-                v-model="localSpeechEnabled"
+                :model-value="localSpeechEnabled"
                 label="Toggle microphone input"
+                @update:model-value="setSpeechEnabled"
               />
             </div>
 
             <template v-if="localSpeechEnabled">
+              <label
+                for="speech-language"
+                class="block text-xs font-medium text-surface-600 dark:text-surface-400 mb-1"
+              >
+                Language you speak
+              </label>
+              <select
+                id="speech-language"
+                :value="localSpeechLanguage"
+                class="input-base mb-3"
+                @change="setSpeechLanguage(($event.target as HTMLSelectElement).value)"
+              >
+                <option
+                  v-for="option in speechLanguageOptions"
+                  :key="option.value"
+                  :value="option.value"
+                >
+                  {{ option.label }}
+                </option>
+              </select>
+
               <label class="block text-xs font-medium text-surface-600 dark:text-surface-400 mb-1">
                 Model
               </label>
-              <div class="grid grid-cols-2 gap-2 mb-3">
+              <div class="grid grid-cols-2 gap-2">
                 <button
                   v-for="model in speechModels"
                   :key="model.id"
-                  :class="['px-3 py-2 rounded-lg border text-sm font-medium transition-colors text-left', choiceClasses(localSpeechModel === model.id)]"
+                  :class="['speech-model px-3 py-2 rounded-lg border text-sm font-medium transition-colors text-left', choiceClasses(localSpeechModel === model.id)]"
                   @click="localSpeechModel = model.id"
                 >
                   <div class="font-medium">
-                    {{ model.label }}
+                    {{ speechModelLabel(model.label) }}
                   </div>
                   <div class="text-xs opacity-75">
-                    {{ formatModelSize(model.approxBytes) }}
+                    {{ model.description }} · {{ formatModelSize(model.approxBytes) }}
                     <template v-if="downloadedModels.includes(model.id)">
                       · downloaded
                     </template>
                   </div>
                 </button>
               </div>
-
-              <label
-                for="speech-language"
-                class="block text-xs font-medium text-surface-600 dark:text-surface-400 mb-1"
+              <div
+                v-if="advanced"
+                class="text-xs text-surface-500 dark:text-surface-400 mt-1"
               >
-                Language
-              </label>
-              <input
-                id="speech-language"
-                v-model="localSpeechLanguage"
-                class="input-base"
-                :placeholder="WHISPER_AUTO_LANGUAGE"
-              >
-              <div class="text-xs text-surface-500 dark:text-surface-400 mt-1">
-                A language code such as <code>en</code> or <code>fr</code>, or
-                <code>auto</code> to detect it. English-only models ignore this.
+                English-only models ignore the language.
               </div>
             </template>
           </div>
@@ -1183,90 +1327,6 @@ function cancel() {
           />
         </div>
 
-        <!-- Advanced -->
-        <div
-          v-show="activeTab === 'advanced'"
-          :id="pageId('advanced')"
-          role="tabpanel"
-          :aria-labelledby="tabId('advanced')"
-          class="space-y-6"
-        >
-          <!-- Execution Mode (OAuth/Pro/Max users only) -->
-          <div
-            v-if="isOAuthUser"
-            class="settings-execution-mode"
-          >
-            <label class="block text-sm font-medium text-surface-700 dark:text-surface-300 mb-2">
-              Execution Mode
-            </label>
-            <div class="flex gap-2">
-              <button
-                v-for="option in executionModeOptions"
-                :key="option.value"
-                :class="['flex-1 px-4 py-2 rounded-lg border text-sm font-medium transition-colors text-left', choiceClasses(localExecutionMode === option.value)]"
-                @click="localExecutionMode = option.value"
-              >
-                <div class="font-medium">
-                  {{ option.label }}
-                </div>
-                <div class="text-xs opacity-75">
-                  {{ option.description }}
-                </div>
-              </button>
-            </div>
-            <div
-              v-if="localExecutionMode === 'channel'"
-              class="mt-2 p-3 rounded-lg bg-amber-50 dark:bg-amber-900/20 border border-amber-200 dark:border-amber-800 text-xs text-amber-800 dark:text-amber-200"
-            >
-              Channel mode uses your Pro/Max subscription for billing with no credit cap.
-              Trade-offs: no real-time streaming (replies arrive complete), no mid-session model switching.
-              Takes effect on the next new conversation.
-            </div>
-          </div>
-
-          <div>
-            <label class="block text-sm font-medium text-surface-700 dark:text-surface-300 mb-2">
-              Update Channel
-            </label>
-            <div class="flex gap-2">
-              <button
-                v-for="option in updateChannelOptions"
-                :key="option.value"
-                :class="['flex-1 px-4 py-2 rounded-lg border text-sm font-medium transition-colors text-left', choiceClasses(localUpdateChannel === option.value)]"
-                @click="localUpdateChannel = option.value"
-              >
-                <div class="font-medium">
-                  {{ option.label }}
-                </div>
-                <div class="text-xs opacity-75">
-                  {{ option.description }}
-                </div>
-              </button>
-            </div>
-          </div>
-
-          <div>
-            <label class="block text-sm font-medium text-surface-700 dark:text-surface-300 mb-2">
-              Log Level
-            </label>
-            <div class="grid grid-cols-2 gap-2">
-              <button
-                v-for="option in logLevelOptions"
-                :key="option.value"
-                :class="['px-3 py-2 rounded-lg border text-sm font-medium transition-colors text-left', choiceClasses(localLogLevel === option.value)]"
-                @click="localLogLevel = option.value"
-              >
-                <div class="font-medium">
-                  {{ option.label }}
-                </div>
-                <div class="text-xs opacity-75">
-                  {{ option.description }}
-                </div>
-              </button>
-            </div>
-          </div>
-        </div>
-
         <!-- About -->
         <div
           v-show="activeTab === 'about'"
@@ -1275,6 +1335,52 @@ function cancel() {
           :aria-labelledby="tabId('about')"
         >
           <AboutSection :active="open && activeTab === 'about'" />
+          <div
+            v-if="advanced"
+            class="settings-about-advanced mt-6 space-y-6"
+          >
+            <div>
+              <label class="block text-sm font-medium text-surface-700 dark:text-surface-300 mb-2">
+                Update Channel
+              </label>
+              <div class="flex gap-2">
+                <button
+                  v-for="option in updateChannelOptions"
+                  :key="option.value"
+                  :class="['flex-1 px-4 py-2 rounded-lg border text-sm font-medium transition-colors text-left', choiceClasses(localUpdateChannel === option.value)]"
+                  @click="localUpdateChannel = option.value"
+                >
+                  <div class="font-medium">
+                    {{ option.label }}
+                  </div>
+                  <div class="text-xs opacity-75">
+                    {{ option.description }}
+                  </div>
+                </button>
+              </div>
+            </div>
+
+            <div>
+              <label class="block text-sm font-medium text-surface-700 dark:text-surface-300 mb-2">
+                Log Level
+              </label>
+              <div class="grid grid-cols-2 gap-2">
+                <button
+                  v-for="option in logLevelOptions"
+                  :key="option.value"
+                  :class="['px-3 py-2 rounded-lg border text-sm font-medium transition-colors text-left', choiceClasses(localLogLevel === option.value)]"
+                  @click="localLogLevel = option.value"
+                >
+                  <div class="font-medium">
+                    {{ option.label }}
+                  </div>
+                  <div class="text-xs opacity-75">
+                    {{ option.description }}
+                  </div>
+                </button>
+              </div>
+            </div>
+          </div>
         </div>
       </div>
     </div>

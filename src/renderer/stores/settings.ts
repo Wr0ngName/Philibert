@@ -42,6 +42,8 @@ export const useSettingsStore = defineStore('settings', () => {
   const speechEnabled = computed(() => config.value.speechEnabled);
   const speechModel = computed(() => config.value.speechModel);
   const speechLanguage = computed(() => config.value.speechLanguage);
+  /** Whether the advanced settings are shown: see @shared/advanced-settings. */
+  const advancedSettings = computed(() => config.value.advancedSettings);
   const switchModelsOnFlag = computed(() => config.value.switchModelsOnFlag);
   const strictModelEnforcement = computed(() => config.value.strictModelEnforcement);
   const autoContinueAtUsageLimit = computed(() => config.value.autoContinueAtUsageLimit);
@@ -189,6 +191,10 @@ export const useSettingsStore = defineStore('settings', () => {
 
   async function setSpeechLanguage(language: string): Promise<void> {
     await saveConfig({ speechLanguage: language });
+  }
+
+  async function setAdvancedSettings(shown: boolean): Promise<void> {
+    await saveConfig({ advancedSettings: shown });
   }
 
   async function setSwitchModelsOnFlag(enabled: boolean): Promise<void> {
@@ -352,6 +358,8 @@ export const useSettingsStore = defineStore('settings', () => {
     speechEnabled,
     speechModel,
     speechLanguage,
+    advancedSettings,
+    setAdvancedSettings,
     switchModelsOnFlag,
     strictModelEnforcement,
     autoContinueAtUsageLimit,

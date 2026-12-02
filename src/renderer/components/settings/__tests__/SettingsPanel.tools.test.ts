@@ -84,7 +84,7 @@ beforeEach(() => {
   // The main process lists the folders of the discussions, the working folder's among the active ones.
   conversation = { projectFolders: vi.fn().mockResolvedValue({ active: [THERE, HERE], archived: [] }) };
   fakeElectron({ mcp, claude, conversation });
-  useSettingsStore().config = { ...DEFAULT_CONFIG, workingDirectory: HERE };
+  useSettingsStore().config = { ...DEFAULT_CONFIG, advancedSettings: true, workingDirectory: HERE };
 });
 
 afterEach(() => {
@@ -183,6 +183,18 @@ describe('Settings → Tools', () => {
 });
 
 describe('Settings → Project', () => {
+  // Its instructions, sandbox lists and tools are advanced settings; its
+  // permissions are everyone's. Hidden, the tools are not even checked:
+  // checking them starts Claude Code for a few seconds.
+  it('shows only the permissions, checking no tools, while advanced settings are hidden', async () => {
+    useSettingsStore().config = { ...useSettingsStore().config, advancedSettings: false };
+    const panel = await open('Project');
+    const page = panel.find('#settings-page-project');
+    expect(page.find('.project-permissions').exists()).toBe(true);
+    expect(page.text()).not.toContain('Instructions');
+    expect(mcp.projectTools).not.toHaveBeenCalled();
+  });
+
   it("says which folder it is about — the open discussion's — and reads that project", async () => {
     await open('Project');
 
@@ -303,7 +315,7 @@ describe('Settings → Project', () => {
     const order = nav.findAll('.settings-nav-heading, .settings-nav-separator, .settings-project-entry, [role="tab"]:not(.settings-project-entry)')
       .map((e) => e.classes('settings-nav-separator') ? '---' : e.classes('settings-project-entry') ? 'project' : e.text());
     expect(order).toEqual([
-      'General', 'Account', 'Appearance', 'Discussions', 'Tools', 'Advanced', 'About',
+      'General', 'Account', 'Appearance', 'Discussions', 'Tools', 'About',
       '---', 'Projects', 'project', 'project',
     ]);
     expect(projectEntries()).toEqual(['here (current)', 'there']);
@@ -314,7 +326,7 @@ describe('Settings → Project', () => {
   });
 
   it('shows each project\'s name whole, never cut, the current one marked under it', async () => {
-    useSettingsStore().config = { ...DEFAULT_CONFIG, workingDirectory: '/work/a-rather-long-project-folder-name' };
+    useSettingsStore().config = { ...DEFAULT_CONFIG, advancedSettings: true, workingDirectory: '/work/a-rather-long-project-folder-name' };
     conversation.projectFolders!.mockResolvedValue({ active: [], archived: [] });
     await open('Project');
 
@@ -325,7 +337,7 @@ describe('Settings → Project', () => {
   });
 
   it('tells apart two projects of the same name by their parent folder', async () => {
-    useSettingsStore().config = { ...DEFAULT_CONFIG, workingDirectory: '/work/app' };
+    useSettingsStore().config = { ...DEFAULT_CONFIG, advancedSettings: true, workingDirectory: '/work/app' };
     conversation.projectFolders!.mockResolvedValue({ active: ['/home/user/app', THERE], archived: [] });
     await open('Project');
 
@@ -363,7 +375,7 @@ describe('Settings → Project', () => {
   });
 
   it('says there is no project to set up, and how to get one, when none is listed', async () => {
-    useSettingsStore().config = { ...DEFAULT_CONFIG, workingDirectory: '' };
+    useSettingsStore().config = { ...DEFAULT_CONFIG, advancedSettings: true, workingDirectory: '' };
     conversation.projectFolders!.mockResolvedValue({ active: [], archived: [] });
     await open('Project');
 

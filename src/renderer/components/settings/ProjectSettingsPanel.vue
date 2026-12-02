@@ -78,10 +78,14 @@ const projectName = computed(() => (projectDir.value ? baseName(projectDir.value
     </div>
 
     <template v-else>
-      <ProjectSystemPromptSettings />
-      <ProjectSandboxSettings />
-      <McpServersPanel scope="project" />
-      <ProjectToolsList @open-global="emit('open-global')" />
+      <!-- Its instructions, sandbox lists and tools are advanced settings
+           (@shared/advanced-settings); its permissions are everyone's. -->
+      <template v-if="settingsStore.advancedSettings">
+        <ProjectSystemPromptSettings />
+        <ProjectSandboxSettings />
+        <McpServersPanel scope="project" />
+        <ProjectToolsList @open-global="emit('open-global')" />
+      </template>
       <ProjectPermissionsList />
     </template>
   </div>

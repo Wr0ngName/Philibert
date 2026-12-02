@@ -44,7 +44,7 @@ beforeEach(() => {
   vi.clearAllMocks();
   configApi.set.mockResolvedValue(undefined);
   fakeElectron({ config: configApi });
-  useSettingsStore().config = { ...DEFAULT_CONFIG };
+  useSettingsStore().config = { ...DEFAULT_CONFIG, advancedSettings: true };
 });
 
 afterEach(() => {
@@ -76,7 +76,7 @@ describe('waiting for a usage limit to reset', () => {
   });
 
   it('shows what is saved, and goes back to it on cancel', async () => {
-    useSettingsStore().config = { ...DEFAULT_CONFIG, usageLimitWaitDays: 5 };
+    useSettingsStore().config = { ...DEFAULT_CONFIG, advancedSettings: true, usageLimitWaitDays: 5 };
     const panel = mountPanel();
     await flushPromises();
     expect(label(panel)).toBe('Wait for a reset up to 5 days ahead');
@@ -91,7 +91,7 @@ describe('waiting for a usage limit to reset', () => {
   it('goes no further than the archive delay', async () => {
     // Every archive delay on offer is a week or more today, so the wait is
     // never cut short — its rule is tested on its own (maxUsageLimitWaitDays).
-    useSettingsStore().config = { ...DEFAULT_CONFIG, autoArchiveDays: 7, usageLimitWaitDays: 7 };
+    useSettingsStore().config = { ...DEFAULT_CONFIG, advancedSettings: true, autoArchiveDays: 7, usageLimitWaitDays: 7 };
     const panel = mountPanel();
     await flushPromises();
 
