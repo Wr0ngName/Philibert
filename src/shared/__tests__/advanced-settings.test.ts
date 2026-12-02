@@ -30,9 +30,10 @@ describe('changedAdvancedSettings', () => {
     expect(changedAdvancedSettings({ ...DEFAULT_CONFIG, autoArchiveDays: 90 })).toEqual(['Archive delay']);
   });
 
-  it('counts a dictation model only when it is not one offered for the language', () => {
+  it('counts a dictation model other than the one picked for the language', () => {
     const dictating = { ...DEFAULT_CONFIG, speechEnabled: true };
-    expect(changedAdvancedSettings({ ...dictating, speechLanguage: 'fr', speechModel: 'small' })).toEqual([]);
+    expect(changedAdvancedSettings({ ...dictating, speechLanguage: 'fr', speechModel: 'base' })).toEqual([]);
+    expect(changedAdvancedSettings({ ...dictating, speechLanguage: 'fr', speechModel: 'small' })).toEqual(['Dictation model']);
     expect(changedAdvancedSettings({ ...dictating, speechLanguage: 'fr', speechModel: 'small.en' })).toEqual(['Dictation model']);
     // The default, as dictation set up before the language picker has it: never picked.
     expect(changedAdvancedSettings({ ...dictating, speechLanguage: 'auto', speechModel: DEFAULT_CONFIG.speechModel })).toEqual([]);

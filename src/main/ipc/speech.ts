@@ -8,7 +8,7 @@
 
 import { BrowserWindow, ipcMain } from 'electron';
 
-import { isWhisperModelId, WHISPER_AUTO_LANGUAGE } from '../../shared/speech';
+import { isWhisperModelId, WHISPER_AUTO_LANGUAGE, whisperModelForLanguage } from '../../shared/speech';
 import { IPC_CHANNELS } from '../../shared/types';
 import { collectAboutInfo } from '../services/AboutService';
 import SpeechService from '../services/SpeechService';
@@ -44,13 +44,17 @@ export function setupSpeechIPC(
           throw new Error(`Unknown speech model: ${model}`);
         }
 
-        const result = await speechService.transcribe(Buffer.from(wav), {
-          model,
-          language: language || WHISPER_AUTO_LANGUAGE,
-        });
+        // The variant that fits the language, whatever was saved: an
+        // English-only model ignores the language, and a multilingual one is
+        // less accurate on English. Dictation set up before the language
+        // picker has the English-only default with the language detected.
+        const spoken = language || WHISPER_AUTO_LANGUAGE;
+        const used = whisperModelForLanguage(model, spoken);
+        const result = await speechService.transcribe(Buffer.from(wav), { model: used, language: spoken });
         logger.info('Transcribed audio', {
-          model,
-          language,
+          model: used,
+          ...(used !== model && { savedModel: model }),
+          language: spoken,
           bytes: wav.byteLength,
           durationMs: result.durationMs,
           chars: result.text.length,

@@ -7,13 +7,13 @@
  *
  * Advanced: the instructions and system prompt, the sandbox's lists of sites
  * and folders, the archive delay, how long a usage limit's reset is waited
- * for, every dictation model, the model menu's thinking, effort and session
+ * for, the dictation model, the model menu's thinking, effort and session
  * rows, the execution mode, the update channel and the log level — and,
  * outside the app's own settings, the Tools tab, a project's tools and
  * instructions and sandbox lists, and Claude Code's session retention.
  */
 
-import { whisperModelsFor } from './speech';
+import { whisperModelForLanguage } from './speech';
 import { DEFAULT_CONFIG, type AppConfig } from './types';
 
 /** An advanced setting the app keeps, and whether a config has it changed from its default. */
@@ -35,12 +35,13 @@ const ADVANCED_SETTINGS: readonly AdvancedSetting[] = [
   // The switch is for everyone; how long only once it is on.
   { label: 'Archive delay', differs: (c) => c.autoArchiveDays !== 0 && c.autoArchiveDays !== DEFAULT_CONFIG.autoArchiveDays },
   { label: 'Usage limit wait', differs: (c) => c.usageLimitWaitDays !== DEFAULT_CONFIG.usageLimitWaitDays },
-  // A model of those offered for the language is everyone's choice; the
-  // default too, which dictation set up before the language picker still has.
+  // Picked for everyone: the default size, in the variant that fits the
+  // language. The default itself too, as dictation set up before the
+  // language picker still has it.
   {
     label: 'Dictation model',
     differs: (c) => c.speechEnabled && c.speechModel !== DEFAULT_CONFIG.speechModel
-      && !whisperModelsFor(c.speechLanguage).some((m) => m.id === c.speechModel),
+      && c.speechModel !== whisperModelForLanguage(DEFAULT_CONFIG.speechModel, c.speechLanguage),
   },
   { label: 'Extended thinking', differs: (c) => c.thinkingMode !== DEFAULT_CONFIG.thinkingMode },
   { label: 'Reasoning effort', differs: (c) => c.effortLevel !== DEFAULT_CONFIG.effortLevel },

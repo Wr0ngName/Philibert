@@ -47,7 +47,7 @@ export const WHISPER_MODELS: readonly WhisperModel[] = [
     label: 'Tiny (English)',
     approxBytes: 75 * MB,
     englishOnly: true,
-    description: 'Fastest, least accurate — fine for short dictation',
+    description: 'Fastest, least accurate',
   },
   {
     id: 'tiny',
@@ -61,28 +61,28 @@ export const WHISPER_MODELS: readonly WhisperModel[] = [
     label: 'Base (English)',
     approxBytes: 142 * MB,
     englishOnly: true,
-    description: 'Good balance of speed and accuracy',
+    description: 'Speed and accuracy',
   },
   {
     id: 'base',
     label: 'Base (multilingual)',
     approxBytes: 142 * MB,
     englishOnly: false,
-    description: 'Good balance of speed and accuracy',
+    description: 'Speed and accuracy',
   },
   {
     id: 'small.en',
     label: 'Small (English)',
     approxBytes: 466 * MB,
     englishOnly: true,
-    description: 'More accurate, noticeably slower',
+    description: 'Most accurate, slower',
   },
   {
     id: 'small',
     label: 'Small (multilingual)',
     approxBytes: 466 * MB,
     englishOnly: false,
-    description: 'More accurate, noticeably slower',
+    description: 'Most accurate, slower',
   },
 ];
 

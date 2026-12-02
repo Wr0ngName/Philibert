@@ -25,7 +25,7 @@ import { changedAdvancedSettings } from '@shared/advanced-settings';
 import { sandboxListLines, unsandboxedByDefaultWarning } from '@shared/sandbox';
 import { SHELL_TOOLS } from '@shared/session-permissions';
 import {
-  DEFAULT_WHISPER_MODEL, WHISPER_AUTO_LANGUAGE, WHISPER_LANGUAGES, WHISPER_MODELS,
+  DEFAULT_WHISPER_MODEL, WHISPER_AUTO_LANGUAGE, WHISPER_LANGUAGES,
   whisperLanguageForLocale, whisperLanguageName, whisperModelForLanguage, whisperModelsFor,
 } from '@shared/speech';
 import type { ClaudeCodePromptMode } from '@shared/system-prompt';
@@ -309,20 +309,22 @@ const speechLanguageOptions = computed(() => {
 });
 
 /**
- * The models offered: those that fit the language (whisperModelsFor) — one
- * per size; every one once the advanced settings are shown.
+ * The models to pick from, once the advanced settings are shown: those that
+ * fit the language (whisperModelsFor) — English-only for English, the
+ * multilingual ones otherwise — one a size. The other variant would never be
+ * the right one for it.
  */
-const speechModels = computed(() => (advanced.value ? WHISPER_MODELS : whisperModelsFor(localSpeechLanguage.value)));
+const speechModels = computed(() => whisperModelsFor(localSpeechLanguage.value));
 
-/** A model's name in the shorter list, where the language says which variant it is. */
-function speechModelLabel(label: string): string {
-  return advanced.value ? label : label.replace(/\s*\(.*\)$/, '');
+/** A model's name, its variant left out: the language says which it is. */
+function speechModelName(label: string): string {
+  return label.replace(/\s*\(.*\)$/, '');
 }
 
-/** Another language picked: the model follows it, at the same size — unless picked by hand among all. */
+/** Another language picked: the model follows it, at the same size. */
 function setSpeechLanguage(language: string): void {
   localSpeechLanguage.value = language;
-  if (!advanced.value) localSpeechModel.value = whisperModelForLanguage(localSpeechModel.value, language);
+  localSpeechModel.value = whisperModelForLanguage(localSpeechModel.value, language);
 }
 
 /**
@@ -1264,33 +1266,36 @@ function cancel() {
                 </option>
               </select>
 
-              <label class="block text-xs font-medium text-surface-600 dark:text-surface-400 mb-1">
-                Model
-              </label>
-              <div class="grid grid-cols-2 gap-2">
-                <button
-                  v-for="model in speechModels"
-                  :key="model.id"
-                  :class="['speech-model px-3 py-2 rounded-lg border text-sm font-medium transition-colors text-left', choiceClasses(localSpeechModel === model.id)]"
-                  @click="localSpeechModel = model.id"
-                >
-                  <div class="font-medium">
-                    {{ speechModelLabel(model.label) }}
-                  </div>
-                  <div class="text-xs opacity-75">
-                    {{ model.description }} · {{ formatModelSize(model.approxBytes) }}
-                    <template v-if="downloadedModels.includes(model.id)">
-                      · downloaded
-                    </template>
-                  </div>
-                </button>
-              </div>
-              <div
-                v-if="advanced"
-                class="text-xs text-surface-500 dark:text-surface-400 mt-1"
+              <!-- The model: picked for the language (whisperModelForLanguage) —
+                   which one, only once the advanced settings are shown. -->
+              <p
+                v-if="!advanced"
+                class="speech-model-hint text-xs text-surface-500 dark:text-surface-400"
               >
-                English-only models ignore the language.
-              </div>
+                Not accurate enough? Pick a larger model in the advanced settings.
+              </p>
+              <template v-else>
+                <label class="block text-xs font-medium text-surface-600 dark:text-surface-400 mb-1">
+                  Model
+                </label>
+                <!-- One size a column, on one line: the models that fit the language. -->
+                <div class="grid grid-cols-3 gap-2">
+                  <button
+                    v-for="model in speechModels"
+                    :key="model.id"
+                    :class="['speech-model px-3 py-2 rounded-lg border text-sm font-medium transition-colors text-left', choiceClasses(localSpeechModel === model.id)]"
+                    @click="localSpeechModel = model.id"
+                  >
+                    <div class="font-medium whitespace-nowrap">
+                      {{ speechModelName(model.label) }}
+                      <span class="text-xs font-normal opacity-75">· {{ formatModelSize(model.approxBytes) }}{{ downloadedModels.includes(model.id) ? ', downloaded' : '' }}</span>
+                    </div>
+                    <div class="text-xs opacity-75">
+                      {{ model.description }}
+                    </div>
+                  </button>
+                </div>
+              </template>
             </template>
           </div>
         </div>
