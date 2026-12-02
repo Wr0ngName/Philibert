@@ -1020,10 +1020,13 @@ describe('a page of a long discussion', () => {
     // The page's locations are taken, then the file is compacted before the
     // page opens it: its lines are no longer where they were. Held until the
     // page has reached its open — not for a set time, which a loaded runner
-    // outlasted (CI, rc.20): the updates then came first, the hold caught
-    // another read, and, never released, blocked the tests after it.
+    // outlasted (CI, rc.20) — and only the page's own read of the lines
+    // (readRanges): each update's index entry reads the file too
+    // (hasClaudeReply), and on a slow runner one came first (CI, rc.23),
+    // was held, and the updates waiting behind it never ended.
+    const pagesRead = (stack: string | undefined) => /\breadRanges\b/.test(stack ?? '');
     vi.spyOn(fs.promises, 'open').mockImplementation(async (file, flags) => {
-      if (holding && flags === 'r' && String(file) === messagesFile('short')) {
+      if (holding && flags === 'r' && String(file) === messagesFile('short') && pagesRead(new Error().stack)) {
         holding = false;
         reached();
         await held;
@@ -1174,16 +1177,21 @@ describe("a messages file's saved index", () => {
     const held = new Promise<void>((resolve) => { release = resolve; });
     const open = fs.promises.open.bind(fs.promises);
     let holding = true;
+    let reached: () => void = () => {};
+    const renameWriting = new Promise<void>((resolve) => { reached = resolve; });
     vi.spyOn(fs.promises, 'open').mockImplementation(async (file, flags) => {
       if (holding && flags === 'w' && String(file) === `${detailsFile('x')}.tmp`) {
         holding = false;
+        reached();
         await held;
       }
       return open(file, flags);
     });
     const renaming = service.rename('x', 'Renamed');
     const saving = service.update({ ...base('x'), upsert: [msg('m3')] });
-    await new Promise((resolve) => setTimeout(resolve, 20));
+    // Until the rename is held — not a set time, which a loaded runner can
+    // outlast (see "reads the whole file again when it was compacted…").
+    await renameWriting;
     // Four others are saved to: x's state leaves memory, its index save queued.
     for (const id of ['a', 'b', 'c', 'd']) await service.update({ ...base(id), upsert: many(1) });
     release();
