@@ -38,6 +38,13 @@ const TRANSCRIBE_TIMEOUT_MS = 5 * 60 * 1000;
 /** Threads given to the binary. Bounded so dictation cannot starve the app. */
 const TRANSCRIBE_THREADS = 4;
 
+/**
+ * The least time between two progress reports of a download: one a chunk
+ * was 24,473 messages for the 466 MB model, each re-rendering Settings and
+ * the input. The last is always reported.
+ */
+const PROGRESS_INTERVAL_MS = 100;
+
 export interface SpeechAvailability {
   /** Whether this build has the whisper binary at all. */
   available: boolean;
@@ -213,6 +220,7 @@ export class SpeechService {
     const totalHeader = response.headers.get('content-length');
     const totalBytes = totalHeader ? Number(totalHeader) : null;
     let receivedBytes = 0;
+    let reportedAt = 0;
 
     try {
       const handle = await fsp.open(temp, 'w');
@@ -220,11 +228,18 @@ export class SpeechService {
         for await (const chunk of response.body as unknown as AsyncIterable<Uint8Array>) {
           await handle.write(chunk);
           receivedBytes += chunk.byteLength;
-          this.onDownloadProgress?.({ model: id, receivedBytes, totalBytes });
+          const now = Date.now();
+          if (now - reportedAt >= PROGRESS_INTERVAL_MS) {
+            reportedAt = now;
+            this.onDownloadProgress?.({ model: id, receivedBytes, totalBytes });
+          }
         }
       } finally {
         await handle.close();
       }
+      // The last, complete — its total the bytes received when the server
+      // gave none: what tells a listener the download is done.
+      this.onDownloadProgress?.({ model: id, receivedBytes, totalBytes: totalBytes ?? receivedBytes });
 
       if (!(await this.hasGgmlMagic(temp))) {
         throw new Error(
