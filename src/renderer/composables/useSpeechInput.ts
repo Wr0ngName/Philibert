@@ -13,9 +13,10 @@
 
 import { ref, computed, onUnmounted } from 'vue';
 
-import { WHISPER_SAMPLE_RATE, type ModelDownloadProgress } from '@shared/speech';
+import { WHISPER_SAMPLE_RATE, whisperModelsToKeep, type ModelDownloadProgress } from '@shared/speech';
 import type { WhisperModelId } from '@shared/types';
 
+import { useSettingsStore } from '../stores/settings';
 import { logger } from '../utils/logger';
 import { audioBufferToWav } from '../utils/wav';
 
@@ -33,11 +34,14 @@ export function useSpeechInput() {
   let stream: MediaStream | null = null;
   let chunks: Blob[] = [];
 
-  // Only the download this input's own transcription waits on, and only
-  // until it is complete: a download started elsewhere (another window, a
-  // direct call) left "Downloading speech model…" in the input for good.
+  // Only the download of the model dictation uses — started on Save in
+  // Settings, or by this input's own transcription — and only until it is
+  // complete: any other download (a direct call while testing) left
+  // "Downloading speech model…" in the input for good.
+  const settingsStore = useSettingsStore();
   const cleanupProgress = window.electron.speech.onModelProgress((progress) => {
-    if (phase.value !== 'transcribing') return;
+    const inUse = whisperModelsToKeep(settingsStore.config)[0];
+    if (phase.value !== 'transcribing' && progress.model !== inUse) return;
     const complete = progress.totalBytes !== null && progress.receivedBytes >= progress.totalBytes;
     downloadProgress.value = complete ? null : progress;
   });

@@ -33,6 +33,16 @@ export function setupSpeechIPC(
     }
   });
 
+  ipcMain.handle(IPC_CHANNELS.SPEECH_PREPARE_MODEL, async (_event, model: unknown) => {
+    if (!isWhisperModelId(model)) throw new Error(`Unknown speech model: ${String(model)}`);
+    try {
+      await speechService.ensureModel(model);
+    } catch (error) {
+      logger.error('Downloading a whisper model ahead of use failed', { model, error });
+      throw new Error(formatErrorMessage('Downloading the speech model failed', error), { cause: error });
+    }
+  });
+
   ipcMain.handle(IPC_CHANNELS.SPEECH_REMOVE_MODELS_EXCEPT, async (_event, keep: unknown) => {
     const models = Array.isArray(keep) ? keep.filter(isWhisperModelId) : [];
     return speechService.removeModelsExcept(models);

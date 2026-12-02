@@ -28,8 +28,9 @@ import {
   DEFAULT_WHISPER_MODEL, WHISPER_AUTO_LANGUAGE, WHISPER_LANGUAGES,
   whisperLanguageForLocale, whisperLanguageName, whisperModelForLanguage, whisperModelsFor, whisperModelsToKeep,
 } from '@shared/speech';
+import type { ModelDownloadProgress } from '@shared/speech';
 import type { ClaudeCodePromptMode } from '@shared/system-prompt';
-import { ref, computed, nextTick, watch } from 'vue';
+import { ref, computed, nextTick, watch, onUnmounted } from 'vue';
 import { storeToRefs } from 'pinia';
 
 import { SETTINGS_DIALOG_SIZE } from '../../constants/layout';
@@ -298,6 +299,36 @@ const speechAvailable = ref(false);
 const downloadedModels = ref<WhisperModelId[]>([]);
 /** What the downloaded models take on disk. */
 const downloadedModelBytes = ref(0);
+/** The download of the model dictation uses, started on Save, while it runs. */
+const modelDownload = ref<ModelDownloadProgress | null>(null);
+/** Why that download failed, until the next one; the first dictation tries again. */
+const modelDownloadError = ref<string | null>(null);
+
+/** The model dictation transcribes with, as saved; none while it is off. */
+const modelInUse = computed(() => whisperModelsToKeep(config.value)[0] ?? null);
+
+const stopModelProgress = window.electron.speech.onModelProgress((progress) => {
+  if (progress.model !== modelInUse.value) return;
+  const complete = progress.totalBytes !== null && progress.receivedBytes >= progress.totalBytes;
+  modelDownload.value = complete ? null : progress;
+});
+onUnmounted(stopModelProgress);
+
+/**
+ * Download the model dictation will use now, rather than at the first
+ * dictation, which then had to wait for it. In the background: Save does
+ * not wait, and its progress shows under Dictation.
+ */
+function prepareModelInUse(model: WhisperModelId): void {
+  modelDownloadError.value = null;
+  window.electron.speech.prepareModel(model)
+    .then(() => loadSpeechAvailability())
+    .catch((error: unknown) => {
+      logger.warn('Could not download the speech model ahead of use', { model, error });
+      modelDownloadError.value = error instanceof Error ? error.message : String(error);
+    })
+    .finally(() => { modelDownload.value = null; });
+}
 
 /** The languages dictation takes, each named in the user's own language, detected first. */
 const speechLanguageOptions = computed(() => {
@@ -641,16 +672,19 @@ async function saveSettings() {
   await settingsStore.setSpeechEnabled(localSpeechEnabled.value);
   await settingsStore.setSpeechModel(localSpeechModel.value);
   await settingsStore.setSpeechLanguage(localSpeechLanguage.value);
-  // Only the model dictation uses stays on disk; none with it off.
+  // Only the model dictation uses stays on disk, none with it off; that
+  // one is downloaded now, if it is not yet.
+  const keep = whisperModelsToKeep({
+    speechEnabled: localSpeechEnabled.value,
+    speechModel: localSpeechModel.value,
+    speechLanguage: localSpeechLanguage.value,
+  });
   try {
-    await window.electron.speech.removeModelsExcept(whisperModelsToKeep({
-      speechEnabled: localSpeechEnabled.value,
-      speechModel: localSpeechModel.value,
-      speechLanguage: localSpeechLanguage.value,
-    }));
+    await window.electron.speech.removeModelsExcept(keep);
   } catch (error) {
     logger.warn('Could not delete the unused whisper models', { error });
   }
+  if (keep[0] && speechAvailable.value && !downloadedModels.value.includes(keep[0])) prepareModelInUse(keep[0]);
 
   emit('close');
 }
@@ -1258,9 +1292,18 @@ function cancel() {
                   Transcribed on this machine — the recording is never uploaded.
                   The first use downloads the model; turning dictation off or changing the model deletes it.
                   <span
-                    v-if="downloadedModelBytes > 0"
+                    v-if="modelDownload"
+                    class="speech-downloading"
+                  >Downloading the model: {{ formatModelSize(modelDownload.receivedBytes) }}{{ modelDownload.totalBytes ? ` of ${formatModelSize(modelDownload.totalBytes)}` : '' }}…</span>
+                  <span
+                    v-else-if="downloadedModelBytes > 0"
                     class="speech-downloaded"
                   >Downloaded now: {{ formatModelSize(downloadedModelBytes) }}.</span>
+                  <span
+                    v-if="modelDownloadError"
+                    class="speech-download-error block text-red-600 dark:text-red-400"
+                    role="alert"
+                  >{{ modelDownloadError }}. Dictating will try again.</span>
                 </div>
               </div>
               <ToggleSwitch

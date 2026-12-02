@@ -530,6 +530,8 @@ export interface ElectronAPI {
     getAvailability: () => Promise<{ available: boolean; downloadedModels: WhisperModelId[]; downloadedBytes: number }>;
     /** Delete the downloaded models but those kept; returns those deleted. */
     removeModelsExcept: (keep: WhisperModelId[]) => Promise<WhisperModelId[]>;
+    /** Download a model now, rather than at the first dictation; progress as onModelProgress. */
+    prepareModel: (model: WhisperModelId) => Promise<void>;
     /** Transcribe 16-bit PCM WAV audio to text */
     transcribe: (
       wav: ArrayBuffer,

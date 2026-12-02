@@ -24,6 +24,8 @@ import { fakeElectron, mountSettings } from './support/settings-boundary';
 
 const configApi = { set: vi.fn() };
 const removeModels = vi.fn().mockResolvedValue([]);
+const prepareModel = vi.fn().mockResolvedValue(undefined);
+let modelProgress: (p: { model: string; receivedBytes: number; totalBytes: number | null }) => void = () => {};
 
 type Panel = ReturnType<typeof mountSettings>;
 let wrapper: Panel | null = null;
@@ -53,12 +55,15 @@ beforeEach(() => {
   setActivePinia(createPinia());
   vi.clearAllMocks();
   removeModels.mockResolvedValue([]);
+  prepareModel.mockResolvedValue(undefined);
   configApi.set.mockResolvedValue(undefined);
   fakeElectron({
     config: configApi,
     speech: {
       getAvailability: vi.fn().mockResolvedValue({ available: true, downloadedModels: ['base', 'tiny.en'], downloadedBytes: 220 * 1024 * 1024 }),
       removeModelsExcept: removeModels,
+      prepareModel,
+      onModelProgress: vi.fn((callback: typeof modelProgress) => { modelProgress = callback; return () => {}; }),
     },
   });
   useSettingsStore().config = { ...DEFAULT_CONFIG, speechEnabled: true, speechLanguage: 'fr', speechModel: 'base' };
@@ -170,6 +175,47 @@ describe('dictation in Settings', () => {
       const panel = await open();
       await save(panel);
       expect(removeModels).toHaveBeenCalledWith(['base']);
+    });
+  });
+
+  // Asked for: the model downloaded when it is picked, not at the first
+  // dictation, which had to wait for it.
+  describe('the model dictation uses, downloaded on Save', () => {
+    it('is downloaded when it is not yet, its progress shown, then what is downloaded', async () => {
+      const panel = await open();
+      await language(panel).setValue('en');
+      await save(panel);
+      expect(prepareModel).toHaveBeenCalledWith('base.en');
+
+      modelProgress({ model: 'base.en', receivedBytes: 40 * 1024 * 1024, totalBytes: 142 * 1024 * 1024 });
+      await flushPromises();
+      expect(panel.find('.speech-downloading').text()).toBe('Downloading the model: 40 MB of 142 MB…');
+      // Another model's download is not this one's.
+      modelProgress({ model: 'tiny', receivedBytes: 1, totalBytes: 2 });
+      await flushPromises();
+      expect(panel.find('.speech-downloading').text()).toContain('40 MB');
+    });
+
+    it('is not downloaded again when it is already', async () => {
+      const panel = await open();
+      await save(panel);
+      expect(prepareModel).not.toHaveBeenCalled();
+    });
+
+    it('is not downloaded with dictation off', async () => {
+      const panel = await open();
+      await microphone(panel).trigger('click');
+      await save(panel);
+      expect(prepareModel).not.toHaveBeenCalled();
+    });
+
+    it('says why when it could not be, and that dictating tries again', async () => {
+      prepareModel.mockRejectedValue(new Error('Downloading the speech model failed: HTTP 503'));
+      const panel = await open();
+      await language(panel).setValue('en');
+      await save(panel);
+      await flushPromises();
+      expect(panel.find('.speech-download-error').text()).toBe('Downloading the speech model failed: HTTP 503. Dictating will try again.');
     });
   });
 

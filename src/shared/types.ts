@@ -2453,6 +2453,8 @@ export const IPC_CHANNELS = {
   SPEECH_MODEL_PROGRESS: 'speech:model-progress',
   /** Delete the downloaded whisper models but those kept (SpeechService.removeModelsExcept) */
   SPEECH_REMOVE_MODELS_EXCEPT: 'speech:remove-models-except',
+  /** Download a whisper model now, ahead of its first use (SpeechService.ensureModel) */
+  SPEECH_PREPARE_MODEL: 'speech:prepare-model',
   /** Versions and environment facts for the About dialog */
   ABOUT_GET_INFO: 'about:get-info',
   /** Session usage update (token counts, cost) */

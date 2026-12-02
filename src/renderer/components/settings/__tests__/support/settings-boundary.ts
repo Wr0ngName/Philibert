@@ -42,7 +42,7 @@ type Api = Record<string, Record<string, unknown>>;
 function defaults(): Api {
   return {
     config: { get: vi.fn(), set: vi.fn().mockResolvedValue(undefined) },
-    speech: { getAvailability: vi.fn().mockResolvedValue({ available: false, downloadedModels: [], downloadedBytes: 0 }), removeModelsExcept: vi.fn().mockResolvedValue([]) },
+    speech: { getAvailability: vi.fn().mockResolvedValue({ available: false, downloadedModels: [], downloadedBytes: 0 }), removeModelsExcept: vi.fn().mockResolvedValue([]), prepareModel: vi.fn().mockResolvedValue(undefined), onModelProgress: vi.fn(() => () => {}) },
     about: { getInfo: vi.fn().mockResolvedValue(ABOUT) },
     clipboard: { writeText: vi.fn().mockResolvedValue(undefined) },
     // The Windows sandbox: not set up, by default.

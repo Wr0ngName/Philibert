@@ -595,6 +595,8 @@ const electronAPI: ElectronAPI = {
 
     removeModelsExcept: (keep) => ipcRenderer.invoke(IPC_CHANNELS.SPEECH_REMOVE_MODELS_EXCEPT, keep),
 
+    prepareModel: (model) => ipcRenderer.invoke(IPC_CHANNELS.SPEECH_PREPARE_MODEL, model),
+
     transcribe: (wav, model, language) =>
       ipcRenderer.invoke(IPC_CHANNELS.SPEECH_TRANSCRIBE, wav, model, language),
 
