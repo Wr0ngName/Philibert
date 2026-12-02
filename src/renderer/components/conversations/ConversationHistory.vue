@@ -16,7 +16,7 @@ import Icon from '../shared/Icon.vue';
 const conversationsStore = useConversationsStore();
 const {
   listedConversations,
-  newDiscussionRow,
+  newDiscussionRows,
   listView,
   listHasMore,
   loadingMoreConversations,
@@ -86,11 +86,11 @@ watch(
 );
 
 /** A discussion just started: its row, at the top, brought into sight. */
-const newDiscussionRowEl = ref<HTMLElement | null>(null);
+const newDiscussionRowEls = ref<HTMLElement[]>([]);
 watch(
-  () => newDiscussionRow.value?.id,
+  () => newDiscussionRows.value[0]?.id,
   (id) => {
-    if (id) newDiscussionRowEl.value?.scrollIntoView({ block: 'nearest' });
+    if (id) newDiscussionRowEls.value[0]?.scrollIntoView({ block: 'nearest' });
   },
   { flush: 'post' },
 );
@@ -312,7 +312,7 @@ function handleRenameKeydown(event: KeyboardEvent, id: string) {
     >
       <!-- Loading state -->
       <div
-        v-if="isLoading && listedConversations.length === 0 && !newDiscussionRow"
+        v-if="isLoading && listedConversations.length === 0 && newDiscussionRows.length === 0"
         class="flex items-center justify-center py-8"
       >
         <Spinner size="md" />
@@ -320,7 +320,7 @@ function handleRenameKeydown(event: KeyboardEvent, id: string) {
 
       <!-- Empty state -->
       <div
-        v-else-if="listedConversations.length === 0 && !newDiscussionRow"
+        v-else-if="listedConversations.length === 0 && newDiscussionRows.length === 0"
         class="flex flex-col items-center justify-center py-8 px-4 text-center"
       >
         <Icon
@@ -352,22 +352,29 @@ function handleRenameKeydown(event: KeyboardEvent, id: string) {
         v-else
         class="divide-y divide-surface-100 dark:divide-surface-700"
       >
-        <!-- The discussion just started, open and not saved yet: listed so
-             the list shows where the user is. Its own row once saved. -->
-        <div
-          v-if="newDiscussionRow"
-          ref="newDiscussionRowEl"
-          class="new-discussion-row px-3 py-2.5 bg-primary-50 dark:bg-primary-900/20"
-          :data-conversation-id="newDiscussionRow.id"
-          aria-current="true"
+        <!-- Discussions started and not saved yet: the open one, so the list
+             shows where the user is, and any with something being written
+             in it, to come back to. Each its own row once saved. -->
+        <button
+          v-for="row in newDiscussionRows"
+          :key="row.id"
+          ref="newDiscussionRowEls"
+          type="button"
+          class="new-discussion-row block w-full text-left px-3 py-2.5 transition-colors"
+          :class="currentConversationId === row.id
+            ? 'bg-primary-50 dark:bg-primary-900/20'
+            : 'hover:bg-surface-50 dark:hover:bg-surface-800'"
+          :data-conversation-id="row.id"
+          :aria-current="currentConversationId === row.id ? 'true' : undefined"
+          @click="handleLoadConversation(row.id)"
         >
           <p class="text-sm font-medium italic truncate text-primary-700 dark:text-primary-300">
             New discussion
           </p>
           <p class="text-xs text-surface-500 dark:text-surface-400 mt-0.5 truncate">
-            {{ newDiscussionRow.workingDirectory }}
+            {{ row.workingDirectory }}
           </p>
-        </div>
+        </button>
         <div
           v-for="conversation in listedConversations"
           :key="conversation.id"

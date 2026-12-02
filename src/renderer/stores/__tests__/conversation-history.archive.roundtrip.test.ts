@@ -35,6 +35,7 @@ import ConversationSearch from '../../components/chat/ConversationSearch.vue';
 import ConversationHistory from '../../components/conversations/ConversationHistory.vue';
 import { useChatStore } from '../chat';
 import { useConversationsStore } from '../conversations';
+import { useDraftsStore } from '../drafts';
 import { useSettingsStore } from '../settings';
 
 import { startRealStack, settle, files, sessionOnDisk, unmountApp } from './support/real-stack';
@@ -411,7 +412,7 @@ describe('the discussions list', () => {
       expect(newRow(wrapper).text()).toContain('/home/user/project');
       expect(highlighted(wrapper)).toEqual([]);
       // First in the list, above the others.
-      expect(wrapper.find('.divide-y > div').classes()).toContain('new-discussion-row');
+      expect(wrapper.find('.divide-y > *').classes()).toContain('new-discussion-row');
     });
 
     it('is gone when another one is opened with nothing typed, and nothing was written for it', async () => {
@@ -428,6 +429,48 @@ describe('the discussions list', () => {
       expect(highlighted(wrapper)).toEqual(['conv_002']);
       expect(rows(wrapper)).toHaveLength(3);
       expect(savedIds()).toEqual(before);
+    });
+
+    // Asked for: each discussion keeps what is being written in it — one
+    // just started too, which used to vanish with it on opening another.
+    it('stays listed with what is being written in it, and opens again with it', async () => {
+      seedMany(2);
+      const wrapper = await open();
+      await startNew(wrapper);
+      const started = useConversationsStore().currentConversationId!;
+      useDraftsStore().setText(started, 'Sort the photos');
+
+      await rows(wrapper).find((r) => r.text().includes('Discussion 1'))!.find('button').trigger('click');
+      await settle();
+      expect(newRow(wrapper).exists()).toBe(true);
+      expect(newRow(wrapper).attributes('data-conversation-id')).toBe(started);
+      expect(newRow(wrapper).attributes('aria-current')).toBeUndefined();
+      expect(highlighted(wrapper)).toEqual(['conv_001']);
+
+      await newRow(wrapper).trigger('click');
+      await settle();
+      expect(useConversationsStore().currentConversationId).toBe(started);
+      // Nothing of the discussion left: in the app, its messages were saved
+      // as this one's with its first message.
+      expect(useChatStore().messages).toEqual([]);
+      expect(newRow(wrapper).attributes('aria-current')).toBe('true');
+      // What the input shows for it (InputBox.drafts.integration.test.ts).
+      expect(useDraftsStore().draftOf(started).text).toBe('Sort the photos');
+    });
+
+    it('is gone once what was being written in it is cleared, and it is left', async () => {
+      seedMany(2);
+      const wrapper = await open();
+      await startNew(wrapper);
+      const started = useConversationsStore().currentConversationId!;
+      useDraftsStore().setText(started, 'Sort the photos');
+      await rows(wrapper).find((r) => r.text().includes('Discussion 1'))!.find('button').trigger('click');
+      await settle();
+
+      useDraftsStore().setText(started, '');
+      await settle();
+      expect(newRow(wrapper).exists()).toBe(false);
+      expect(rows(wrapper)).toHaveLength(2);
     });
 
     it('becomes its own row once something is said in it', async () => {

@@ -221,21 +221,37 @@ export const useConversationsStore = defineStore('conversations', () => {
       .sort(newestFirst);
   });
 
-  /** The last discussion "New conversation" started; see newDiscussionRow. */
-  const startedConversationId = ref<string | null>(null);
+  /**
+   * The discussions "New conversation" started, by id, with the folder each
+   * was started in, newest last; see newDiscussionRows.
+   */
+  const startedDiscussions = ref(new Map<string, string>());
 
   /**
-   * The row of a discussion just started and not saved yet: the open one,
-   * listed (in the active list) before anything is typed, so the list shows
-   * where the user is. It becomes the discussion's own row once it is saved,
-   * and is gone once another one is opened — nothing is written for it.
+   * The rows of discussions started and not saved yet, newest first, listed
+   * (in the active list) at the top: the open one, before anything is typed,
+   * so the list shows where the user is; and any other with something being
+   * written in it (stores/drafts), to come back to. Each becomes its own row
+   * once saved; one left with nothing written is gone — nothing is written
+   * for it.
    */
-  const newDiscussionRow = computed((): { id: string; workingDirectory: string } | null => {
-    const id = currentConversationId.value;
-    if (!id || id !== startedConversationId.value || listView.value !== 'active') return null;
-    if (conversations.value.some((c) => c.id === id)) return null;
-    return { id, workingDirectory: useSettingsStore().workingDirectory };
+  const newDiscussionRows = computed((): { id: string; workingDirectory: string }[] => {
+    if (listView.value !== 'active') return [];
+    const drafts = useDraftsStore();
+    return [...startedDiscussions.value]
+      .filter(([id]) => !conversations.value.some((c) => c.id === id))
+      .filter(([id]) => {
+        const draft = drafts.draftOf(id);
+        return id === currentConversationId.value || draft.text !== '' || draft.images.length > 0;
+      })
+      .map(([id, workingDirectory]) => ({ id, workingDirectory }))
+      .reverse();
   });
+
+  /** Whether a discussion was started and is not saved yet: nothing to read for it. */
+  function isUnsaved(id: string): boolean {
+    return startedDiscussions.value.has(id) && !conversations.value.some((c) => c.id === id);
+  }
 
   /**
    * Counts the times the list was brought to the open conversation, for the
@@ -725,6 +741,19 @@ export const useConversationsStore = defineStore('conversations', () => {
           retained: chatStore.unwrittenMessagesFor(leaving)?.length ?? 0,
         });
       }
+    }
+
+    // A discussion started and not saved yet has nothing to read: opened as
+    // "New conversation" opened it, with what was being written there.
+    if (isUnsaved(id)) {
+      currentConversationId.value = id;
+      chatStore.setCurrentConversation(id);
+      // Switched first, then cleared, as createNewConversation does: the
+      // list still held the discussion left, whose messages were otherwise
+      // saved as this one's with its first message.
+      chatStore.clearMessages();
+      persistLastConversationId(id);
+      return true;
     }
 
     // Load the target conversation
@@ -1428,7 +1457,7 @@ export const useConversationsStore = defineStore('conversations', () => {
     // nothing. Switching first detaches that buffer with the history intact,
     // and the clear then applies to the new conversation, which has none.
     currentConversationId.value = id;
-    startedConversationId.value = id;
+    startedDiscussions.value.set(id, useSettingsStore().workingDirectory);
     chatStore.setCurrentConversation(id);
     // It starts on the last ones picked: the app's settings.
     discussionSettings.value.set(id, appSettings());
@@ -2072,7 +2101,7 @@ export const useConversationsStore = defineStore('conversations', () => {
     currentConversation,
     hasConversations,
     listedConversations,
-    newDiscussionRow,
+    newDiscussionRows,
     listView,
     listHasMore,
     loadingMoreConversations,
