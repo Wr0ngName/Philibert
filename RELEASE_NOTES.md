@@ -27,6 +27,6 @@ a line break inside a bullet as one.
 - **Fixed:** removing a permission really removes it, project ones included.
 - **Fixed:** "Allow for this session" allows only what it names.
 - **Fixed:** a site allowed for the project is not asked again; a network ask no longer outlives its command.
-- **Fixed:** an allowed command reads Running while it runs, not Done.
-- **Fixed:** the count of running discussions is orange.
+- **New:** each discussion keeps its own unsent text and images when you switch to another.
+- **Fixed:** an allowed command reads Running while it runs, not Done; the running-discussions count is orange.
 - **Updated:** Claude Code 2.1.332.

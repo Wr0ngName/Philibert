@@ -29,6 +29,7 @@ import { logger } from '../utils/logger';
 import { forgetPosition } from '../utils/scroll-memory';
 
 import { useChatStore } from './chat';
+import { useDraftsStore } from './drafts';
 import { useSettingsStore } from './settings';
 
 export const useConversationsStore = defineStore('conversations', () => {
@@ -1712,6 +1713,8 @@ export const useConversationsStore = defineStore('conversations', () => {
 
     try {
       await window.electron.conversation.delete(id);
+      // What was being written there goes with it.
+      useDraftsStore().clear(id);
 
       // A turn still running would go on into a conversation that no longer
       // exists, and hold a run slot while it did. Stopped only once the

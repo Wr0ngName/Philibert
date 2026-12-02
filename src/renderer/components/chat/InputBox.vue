@@ -3,7 +3,7 @@
  * Chat input box component
  */
 
-import { ref, computed, onMounted, nextTick } from 'vue';
+import { ref, computed, onMounted, nextTick, watch } from 'vue';
 import { storeToRefs } from 'pinia';
 
 import { IMAGE_MEDIA_TYPES, type MessageImage, type SlashCommandInfo } from '@shared/types';
@@ -13,6 +13,7 @@ import { useClaudeChat } from '../../composables/useClaudeChat';
 import { useSpeechInput } from '../../composables/useSpeechInput';
 import { useChatStore } from '../../stores/chat';
 import { useConversationsStore } from '../../stores/conversations';
+import { NO_DISCUSSION, useDraftsStore } from '../../stores/drafts';
 import { useFilesStore } from '../../stores/files';
 import { useSettingsStore } from '../../stores/settings';
 import { logger } from '../../utils/logger';
@@ -62,7 +63,15 @@ const { currentModeMismatch } = storeToRefs(conversationsStore);
 
 const inputRef = ref<HTMLTextAreaElement | null>(null);
 const autocompleteRef = ref<InstanceType<typeof CommandAutocomplete> | null>(null);
-const message = ref('');
+
+// What is being written: the open discussion's own draft (stores/drafts),
+// kept there when another is opened, and shown again on coming back.
+const draftsStore = useDraftsStore();
+const draftKey = computed(() => conversationsStore.currentConversationId ?? NO_DISCUSSION);
+const message = computed({
+  get: () => draftsStore.draftOf(draftKey.value).text,
+  set: (text: string) => draftsStore.setText(draftKey.value, text),
+});
 
 // ── Dictation ──────────────────────────────────────────────────────────────
 const { speechEnabled, speechModel, speechLanguage } = storeToRefs(settingsStore);
@@ -105,8 +114,15 @@ const speechStatus = computed(() => {
  * Insert the transcript at the caret rather than replacing the box, so
  * dictation can be mixed with typing.
  */
-function insertTranscript(text: string): void {
+function insertTranscript(text: string, spokenIn: string): void {
   const textarea = inputRef.value;
+  // Another discussion opened while it was transcribed: added to the end of
+  // the draft of the one it was spoken in, not into the one now open.
+  if (spokenIn !== draftKey.value) {
+    const existing = draftsStore.draftOf(spokenIn).text;
+    draftsStore.setText(spokenIn, existing ? `${existing} ${text}` : text);
+    return;
+  }
   const existing = message.value;
 
   if (!textarea) {
@@ -132,8 +148,9 @@ function insertTranscript(text: string): void {
 
 async function toggleDictation(): Promise<void> {
   if (speech.isRecording.value) {
+    const spokenIn = draftKey.value;
     const text = await speech.stopAndTranscribe(speechModel.value, speechLanguage.value);
-    if (text) insertTranscript(text);
+    if (text) insertTranscript(text, spokenIn);
     return;
   }
   await speech.start();
@@ -216,9 +233,13 @@ const showAutocomplete = computed(() => {
  *
  * Stored the moment they are attached, so what is held here is a reference
  * and the bytes cross IPC once rather than on every keystroke-driven
- * re-render or on send. Cleared when the prompt goes.
+ * re-render or on send. Cleared when the prompt goes. Part of the open
+ * discussion's draft, as its text is: stored under that discussion.
  */
-const attachments = ref<MessageImage[]>([]);
+const attachments = computed({
+  get: () => draftsStore.draftOf(draftKey.value).images,
+  set: (images: MessageImage[]) => draftsStore.setImages(draftKey.value, images),
+});
 const fileInputRef = ref<HTMLInputElement | null>(null);
 const attachError = ref<string | null>(null);
 const isDraggingOver = ref(false);
@@ -254,7 +275,9 @@ async function attachFiles(files: Iterable<File>): Promise<void> {
         attachError.value = `${file.name || 'That image'} could not be attached (too large?).`;
         continue;
       }
-      attachments.value = [...attachments.value, stored];
+      // Into the draft of the discussion it is stored under, should another
+      // have been opened while it was read.
+      draftsStore.setImages(conversationId, [...draftsStore.draftOf(conversationId).images, stored]);
     } catch (err) {
       logger.error('Failed to attach an image', { err });
       attachError.value = 'Could not attach that image.';
@@ -328,8 +351,7 @@ function handleSubmit(during: 'send' | 'queue' = 'send'): void {
   if (!isLoading.value) emit('send', prompt, images);
   else if (during === 'send') emit('send-now', prompt, images);
   else emit('queue', prompt, images);
-  attachments.value = [];
-  message.value = '';
+  draftsStore.clear(draftKey.value);
   // Reset textarea height
   if (inputRef.value) {
     inputRef.value.style.height = 'auto';
@@ -410,11 +432,22 @@ function openStopMenu(event: MouseEvent): void {
 }
 
 // Auto-resize textarea
-function handleInput(event: Event) {
-  const textarea = event.target as HTMLTextAreaElement;
+function fitToText(textarea: HTMLTextAreaElement): void {
   textarea.style.height = 'auto';
   textarea.style.height = Math.min(textarea.scrollHeight, CONSTANTS.UI.TEXTAREA_MAX_HEIGHT) + 'px';
 }
+
+function handleInput(event: Event) {
+  fitToText(event.target as HTMLTextAreaElement);
+}
+
+// Another discussion opened: its draft shows, at its own height, and the
+// last one's attach error is not this one's.
+watch(draftKey, async () => {
+  attachError.value = null;
+  await nextTick();
+  if (inputRef.value) fitToText(inputRef.value);
+});
 </script>
 
 <template>
