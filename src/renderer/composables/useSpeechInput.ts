@@ -33,8 +33,13 @@ export function useSpeechInput() {
   let stream: MediaStream | null = null;
   let chunks: Blob[] = [];
 
+  // Only the download this input's own transcription waits on, and only
+  // until it is complete: a download started elsewhere (another window, a
+  // direct call) left "Downloading speech model…" in the input for good.
   const cleanupProgress = window.electron.speech.onModelProgress((progress) => {
-    downloadProgress.value = progress;
+    if (phase.value !== 'transcribing') return;
+    const complete = progress.totalBytes !== null && progress.receivedBytes >= progress.totalBytes;
+    downloadProgress.value = complete ? null : progress;
   });
 
   /** Stop the microphone. Leaving the track live keeps the OS mic indicator on. */
