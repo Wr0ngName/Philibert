@@ -102,6 +102,8 @@ async function reachable(url) {
 
 async function start(args) {
   if (runningPid() !== null) throw new Error(`already running; stop it first (log: ${LOG_FILE})`);
+  // An app that exited without stop leaves its fake API running; a new one would lose its pid file and orphan it.
+  if (runningPid(FAKE_API_PID_FILE) !== null) throw new Error('the fake API of an earlier start still runs; stop it first');
   const watch = args.includes('--watch');
   const fakeApi = args.includes('--fake-api');
   seedProfile();
