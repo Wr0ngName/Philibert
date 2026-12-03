@@ -38,6 +38,8 @@ let transcripts: AgentTranscripts;
 
 beforeEach(() => {
   dir = fs.mkdtempSync(path.join(os.tmpdir(), 'agent-transcripts-'));
+  // Tool results are written under the temp directory: this test's, not the app's /tmp/claude/tool-results.
+  vi.stubEnv('TMPDIR', dir);
   file = path.join(dir, 'agent-a1.jsonl');
   conversation = `conv-${path.basename(dir)}`;
   readEntries = vi.fn(async () => entries);
@@ -49,6 +51,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  vi.unstubAllEnvs();
   fs.rmSync(dir, { recursive: true, force: true });
   vi.useRealTimers();
 });
