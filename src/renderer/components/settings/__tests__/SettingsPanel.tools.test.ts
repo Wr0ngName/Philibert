@@ -17,6 +17,7 @@ import type { GlobalTools, GlobalToolStatus, McpServerEntry, ProjectPermissionEn
 import { DEFAULT_CONFIG } from '@shared/types';
 
 import { useSettingsStore } from '../../../stores/settings';
+import { logger } from '../../../utils/logger';
 
 import { fakeElectron, mountSettings } from './support/settings-boundary';
 
@@ -90,6 +91,7 @@ beforeEach(() => {
 afterEach(() => {
   wrapper?.unmount();
   wrapper = null;
+  vi.restoreAllMocks();
 });
 
 describe('Settings → Tools', () => {
@@ -169,9 +171,9 @@ describe('Settings → Tools', () => {
 
   it('shows why an action failed, as the main process words it, and changes nothing', async () => {
     mcp.globalTools.mockResolvedValue(globalTools({ statuses: [connector('Gmail', 'connected')] }));
-    mcp.setOffEverywhere.mockRejectedValue(
-      new Error("Error invoking remote method 'mcp:set-off-everywhere': Error: settings.json does not hold a JSON object"),
-    );
+    const failure = new Error("Error invoking remote method 'mcp:set-off-everywhere': Error: settings.json does not hold a JSON object");
+    mcp.setOffEverywhere.mockRejectedValue(failure);
+    const error = vi.spyOn(logger, 'error').mockImplementation(() => {});
     await open('Tools');
 
     await press(page('tools').find('[data-connector="claude.ai Gmail"]'), 'Turn off everywhere');
@@ -179,6 +181,7 @@ describe('Settings → Tools', () => {
     expect(page('tools').text()).toContain('settings.json does not hold a JSON object');
     expect(page('tools').text()).not.toContain("Error invoking remote method");
     expect(page('tools').find('[data-connector="claude.ai Gmail"]').text()).toContain('Connected');
+    expect(error).toHaveBeenCalledExactlyOnceWith('Turning a tool off everywhere failed', failure);
   });
 });
 
@@ -293,11 +296,13 @@ describe('Settings → Project', () => {
   it('keeps the list it had when the projects cannot be read', async () => {
     await open('Project');
     conversation.projectFolders!.mockRejectedValue(new Error('index unreadable'));
+    const error = vi.spyOn(logger, 'error').mockImplementation(() => {});
     await wrapper!.setProps({ open: false });
     await wrapper!.setProps({ open: true });
     await flushPromises();
 
     expect(projectEntries()).toEqual(['here (current)', 'there']);
+    expect(error).toHaveBeenCalledExactlyOnceWith('Reading the folders of the discussions failed', new Error('index unreadable'));
   });
 
   it('has no project picker on the page: which project is the entry chosen in the list', async () => {

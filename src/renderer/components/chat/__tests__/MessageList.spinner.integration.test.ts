@@ -65,6 +65,7 @@ import { IPC_CHANNELS } from '../../../../shared/types';
 import { useClaudeChat } from '../../../composables/useClaudeChat';
 import { useChatStore } from '../../../stores/chat';
 import { useConversationsStore } from '../../../stores/conversations';
+import { useSettingsStore } from '../../../stores/settings';
 import MessageList from '../MessageList.vue';
 
 // Importing the real preload runs exposeInMainWorld and populates `bridge`.
@@ -125,6 +126,9 @@ describe('turn spinner — real render path', () => {
     setActivePinia(createPinia());
     installBridge();
     chat = useChatStore();
+    // As in the app, where a discussion always has its project: without one
+    // the save at the end of each turn is refused, and none of it is run.
+    useSettingsStore().config.workingDirectory = '/home/u/project';
     useConversationsStore().currentConversationId = CONV;
     chat.currentConversationId = CONV;
   });

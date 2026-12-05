@@ -942,6 +942,21 @@ describe('a conversation through the real persistence stack', () => {
       await afterTurn();
     }
 
+    /** The errors the refused writes are logged as: watched, and kept off the test output. */
+    function watchErrors() {
+      return vi.spyOn(logger, 'error').mockImplementation(() => undefined);
+    }
+
+    /** What was logged as an error, once each: nothing else may hide behind the silenced logger. */
+    function loggedErrors(error: ReturnType<typeof watchErrors>): string[] {
+      return [...new Set(error.mock.calls.map(([message]) => message))].sort();
+    }
+
+    /** A write of this conversation the disk refused, as logged. */
+    function refusedSave(conversationId: string) {
+      return ['Failed to save conversation', { error: expect.stringContaining('EBUSY'), conversationId }];
+    }
+
     it('keeps the turn reachable when the user switches away and back', async () => {
       const wrapper = mountApp();
       const first = conversations.createNewConversation();
@@ -964,6 +979,7 @@ describe('a conversation through the real persistence stack', () => {
 
       // From here the disk will not take a write.
       disk.failWrites = true;
+      const error = watchErrors();
       await send(wrapper, 'new question');
       streamAssistant(first, 'new answer');
       emitIpc(IPC_CHANNELS.CLAUDE_DONE, first);
@@ -985,6 +1001,11 @@ describe('a conversation through the real persistence stack', () => {
         'new question',
         'new answer',
       ]);
+      expect(error).toHaveBeenCalledWith(...refusedSave(first));
+      expect(error).toHaveBeenCalledWith(...refusedSave(second));
+      expect(error).toHaveBeenCalledWith('Switching away from a conversation that was not saved', { id: first, messageCount: 4, retained: 4 });
+      expect(error).toHaveBeenCalledWith('Switching away from a conversation that was not saved', { id: second, messageCount: 2, retained: 2 });
+      expect(loggedErrors(error)).toEqual(['Failed to save conversation', 'Switching away from a conversation that was not saved']);
     });
 
     it('writes the kept turn once the disk takes writes again', async () => {
@@ -999,6 +1020,7 @@ describe('a conversation through the real persistence stack', () => {
       await afterTurn();
 
       disk.failWrites = true;
+      const error = watchErrors();
       await send(wrapper, 'new question');
       streamAssistant(id, 'new answer');
       emitIpc(IPC_CHANNELS.CLAUDE_DONE, id);
@@ -1025,6 +1047,8 @@ describe('a conversation through the real persistence stack', () => {
         'new question',
         'new answer',
       ]);
+      expect(error).toHaveBeenCalledWith(...refusedSave(id));
+      expect(loggedErrors(error)).toEqual(['Failed to save conversation']);
     });
 
     it('stops keeping the turn once it is on disk', async () => {
@@ -1043,6 +1067,7 @@ describe('a conversation through the real persistence stack', () => {
       expect(chat.getBufferedMessages(first)).toBeNull();
 
       disk.failWrites = true;
+      const error = watchErrors();
       await send(wrapper, 'kept question');
       streamAssistant(first, 'kept answer');
       emitIpc(IPC_CHANNELS.CLAUDE_DONE, first);
@@ -1081,6 +1106,8 @@ describe('a conversation through the real persistence stack', () => {
         'last question',
         'last answer',
       ]);
+      expect(error).toHaveBeenCalledWith(...refusedSave(first));
+      expect(loggedErrors(error)).toEqual(['Failed to save conversation']);
     });
   });
 });

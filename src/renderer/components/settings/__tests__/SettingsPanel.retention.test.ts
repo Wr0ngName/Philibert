@@ -14,6 +14,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { DEFAULT_CONFIG, type SessionRetention } from '@shared/types';
 
 import { useSettingsStore } from '../../../stores/settings';
+import { logger } from '../../../utils/logger';
 
 import { fakeElectron, mountSettings } from './support/settings-boundary';
 
@@ -71,6 +72,7 @@ beforeEach(() => {
 
 afterEach(() => {
   for (const wrapper of mounted.splice(0)) wrapper.unmount();
+  vi.restoreAllMocks();
 });
 
 describe('keeping Claude sessions', () => {
@@ -169,6 +171,7 @@ describe('keeping Claude sessions', () => {
 
   it('stays open on the reason, saving nothing, when Claude Code\'s settings cannot be written', async () => {
     claudeApi.setSessionRetention.mockRejectedValue(new Error('EACCES'));
+    const error = vi.spyOn(logger, 'error').mockImplementation(() => {});
     const wrapper = mountPanel();
     await flushPromises();
 
@@ -179,5 +182,6 @@ describe('keeping Claude sessions', () => {
     expect(wrapper.find('.retention-error').text()).toContain("could not be written");
     expect(wrapper.emitted('close')).toBeUndefined();
     expect(configApi.set).not.toHaveBeenCalled();
+    expect(error).toHaveBeenCalledExactlyOnceWith("Failed to set Claude Code's session retention", { error: new Error('EACCES') });
   });
 });

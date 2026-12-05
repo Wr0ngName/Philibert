@@ -14,6 +14,7 @@ import { setActivePinia, createPinia } from 'pinia';
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 
 import { DEFAULT_CONFIG } from '../../../shared/types';
+import { logger } from '../../utils/logger';
 import { useSettingsStore } from '../settings';
 
 // Mock window.electron
@@ -79,6 +80,7 @@ describe('useSettingsStore', () => {
 
   afterEach(() => {
     vi.clearAllMocks();
+    vi.restoreAllMocks();
   });
 
   // ===========================================================================
@@ -293,12 +295,13 @@ describe('useSettingsStore', () => {
 
     it('should handle load errors gracefully', async () => {
       mockElectron.config.get.mockRejectedValue(new Error('Load failed'));
+      const error = vi.spyOn(logger, 'error').mockImplementation(() => {});
 
       const store = useSettingsStore();
       await store.loadConfig();
 
       expect(store.isLoading).toBe(false);
-      // Should not throw
+      expect(error).toHaveBeenCalledExactlyOnceWith('Failed to load config', new Error('Load failed'));
     });
   });
 
@@ -339,12 +342,14 @@ describe('useSettingsStore', () => {
 
     it('should propagate save errors', async () => {
       mockElectron.config.set.mockRejectedValue(new Error('Save failed'));
+      const error = vi.spyOn(logger, 'error').mockImplementation(() => {});
 
       const store = useSettingsStore();
       await store.loadConfig();
 
       await expect(store.saveConfig({ theme: 'dark' })).rejects.toThrow('Save failed');
       expect(store.isSaving).toBe(false);
+      expect(error).toHaveBeenCalledExactlyOnceWith('Failed to save config', new Error('Save failed'));
     });
   });
 

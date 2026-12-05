@@ -8,13 +8,18 @@
  * - Cleanup count tracking
  */
 
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { afterEach, describe, it, expect, vi, beforeEach } from 'vitest';
 
+import { logger } from '../../utils/logger';
 import { useEventCleanup } from '../useEventCleanup';
 
 describe('useEventCleanup', () => {
   beforeEach(() => {
     vi.clearAllMocks();
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
   });
 
   // ===========================================================================
@@ -101,6 +106,7 @@ describe('useEventCleanup', () => {
         throw new Error('Cleanup error');
       });
       const fn2 = vi.fn();
+      const error = vi.spyOn(logger, 'error').mockImplementation(() => {});
 
       addCleanup(fn1);
       addCleanup(errorFn);
@@ -112,12 +118,12 @@ describe('useEventCleanup', () => {
       expect(fn1).toHaveBeenCalled();
       expect(errorFn).toHaveBeenCalled();
       expect(fn2).toHaveBeenCalled();
+      expect(error).toHaveBeenCalledExactlyOnceWith('Error during cleanup', new Error('Cleanup error'));
     });
 
     it('should log errors during cleanup', () => {
       const { addCleanup, cleanup } = useEventCleanup();
-      // Logger uses console.error internally, so we still spy on it
-      const consoleSpy = vi.spyOn(console, 'error').mockImplementation(() => {});
+      const error = vi.spyOn(logger, 'error').mockImplementation(() => {});
       const errorFn = vi.fn().mockImplementation(() => {
         throw new Error('Cleanup error');
       });
@@ -125,12 +131,7 @@ describe('useEventCleanup', () => {
       addCleanup(errorFn);
       cleanup();
 
-      // Logger formats the message, so we check for the error content in the formatted output
-      expect(consoleSpy).toHaveBeenCalled();
-      const callArg = consoleSpy.mock.calls[0][0] as string;
-      expect(callArg).toContain('error');
-      expect(callArg).toContain('Error during cleanup');
-      consoleSpy.mockRestore();
+      expect(error).toHaveBeenCalledExactlyOnceWith('Error during cleanup', new Error('Cleanup error'));
     });
 
     it('should only execute each cleanup once', () => {

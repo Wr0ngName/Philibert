@@ -12,14 +12,16 @@
  * - Error handling
  */
 
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { afterEach, describe, it, expect, vi, beforeEach } from 'vitest';
 
+import { logger } from '../../utils/logger';
 import { useAuthentication } from '../useAuthentication';
 
 // Mock window.electron
 const mockElectron = {
   auth: {
     getStatus: vi.fn(),
+    getAccount: vi.fn(),
     startOAuth: vi.fn(),
     completeOAuth: vi.fn(),
     cancelOAuth: vi.fn(),
@@ -42,10 +44,16 @@ describe('useAuthentication', () => {
       isAuthenticated: false,
       method: 'none',
     });
+    // Read after every status that is an OAuth login.
+    mockElectron.auth.getAccount.mockResolvedValue({ email: 'user@example.com' });
     mockElectron.auth.startOAuth.mockResolvedValue({ authUrl: 'https://auth.example.com' });
     mockElectron.auth.completeOAuth.mockResolvedValue({ success: true });
     mockElectron.auth.logout.mockResolvedValue(undefined);
     mockElectron.config.set.mockResolvedValue(undefined);
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
   });
 
   // ===========================================================================
@@ -97,7 +105,7 @@ describe('useAuthentication', () => {
         displayName: 'Claude Pro Account',
       });
 
-      const { refreshAuthStatus, authStatus } = useAuthentication();
+      const { refreshAuthStatus, authStatus, account, accountState } = useAuthentication();
       await refreshAuthStatus();
 
       expect(mockElectron.auth.getStatus).toHaveBeenCalled();
@@ -106,16 +114,20 @@ describe('useAuthentication', () => {
         method: 'oauth',
         displayName: 'Claude Pro Account',
       });
+      await vi.waitFor(() => expect(accountState.value).toBe('loaded'));
+      expect(account.value).toEqual({ email: 'user@example.com' });
     });
 
     it('should handle errors gracefully', async () => {
       mockElectron.auth.getStatus.mockRejectedValue(new Error('IPC error'));
+      const error = vi.spyOn(logger, 'error').mockImplementation(() => {});
 
       const { refreshAuthStatus, authStatus } = useAuthentication();
       await refreshAuthStatus();
 
       // Should not throw and should keep default state
       expect(authStatus.value.isAuthenticated).toBe(false);
+      expect(error).toHaveBeenCalledExactlyOnceWith('Failed to get auth status', new Error('IPC error'));
     });
   });
 
@@ -397,10 +409,12 @@ describe('useAuthentication', () => {
 
     it('should propagate logout errors', async () => {
       mockElectron.auth.logout.mockRejectedValue(new Error('Logout failed'));
+      const error = vi.spyOn(logger, 'error').mockImplementation(() => {});
 
       const { logout } = useAuthentication();
 
       await expect(logout()).rejects.toThrow('Logout failed');
+      expect(error).toHaveBeenCalledExactlyOnceWith('Logout failed', new Error('Logout failed'));
     });
   });
 

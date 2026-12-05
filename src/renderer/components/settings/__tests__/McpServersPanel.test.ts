@@ -14,11 +14,12 @@
 
 import { mount, flushPromises } from '@vue/test-utils';
 import { createPinia, setActivePinia } from 'pinia';
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { afterEach, describe, it, expect, vi, beforeEach } from 'vitest';
 
 import type { McpServerEntry } from '@shared/types';
 
 import { useSettingsStore } from '../../../stores/settings';
+import { logger } from '../../../utils/logger';
 import McpServersPanel from '../McpServersPanel.vue';
 
 const PROJECT = '/home/user/project';
@@ -58,6 +59,10 @@ function setProject(dir: string | null): void {
   const settings = useSettingsStore();
   settings.config.workingDirectory = dir ?? '';
 }
+
+afterEach(() => {
+  vi.restoreAllMocks();
+});
 
 beforeEach(() => {
   setActivePinia(createPinia());
@@ -337,9 +342,9 @@ describe('adding a server', () => {
   });
 
   it('keeps the form open with its values when saving fails', async () => {
-    mcpApi.save.mockRejectedValue(
-      new Error("Error invoking remote method 'mcp:save': A server named \"gsc\" already exists in this project.")
-    );
+    const failure = new Error("Error invoking remote method 'mcp:save': A server named \"gsc\" already exists in this project.");
+    mcpApi.save.mockRejectedValue(failure);
+    const error = vi.spyOn(logger, 'error').mockImplementation(() => {});
     const wrapper = await openForm();
 
     await wrapper.find('#mcp-project-name').setValue('gsc');
@@ -352,6 +357,7 @@ describe('adding a server', () => {
     // The main process message is shown without Electron's IPC wrapper text.
     expect(wrapper.text()).toContain('A server named "gsc" already exists in this project.');
     expect(wrapper.text()).not.toContain('Error invoking remote method');
+    expect(error).toHaveBeenCalledExactlyOnceWith('MCP project save failed', failure);
   });
 
   it('closes the form after a successful save', async () => {

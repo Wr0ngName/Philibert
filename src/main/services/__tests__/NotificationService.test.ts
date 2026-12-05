@@ -53,6 +53,7 @@ vi.mock('../../utils/logger', () => ({
 
 // Import after mocks
 import { createMockBrowserWindow, type MockBrowserWindow } from '../../__tests__/setup';
+import logger from '../../utils/logger';
 import { NotificationService } from '../NotificationService';
 
 /** Flush all pending microtasks/promises */
@@ -352,16 +353,20 @@ describe('NotificationService', () => {
   });
 
   describe('error resilience', () => {
+    // Each is caught and logged, never thrown into the flow that asked.
     it('should not throw if Notification constructor throws', async () => {
-      MockNotificationClass.mockImplementationOnce(() => {
+      // `function`, as the class is called with `new`.
+      MockNotificationClass.mockImplementationOnce(function () {
         throw new Error('Notification API error');
       });
 
-      // Should not throw
       service.showPermissionRequest('conv-1', 'Bash', 'test');
       await flushPromises();
 
-      // No crash, just logged
+      expect(logger.warn).toHaveBeenCalledWith('Failed to show notification', {
+        title: 'Action Requires Approval',
+        error: new Error('Notification API error'),
+      });
     });
 
     it('should not throw if show() throws', async () => {
@@ -372,7 +377,10 @@ describe('NotificationService', () => {
       service.showPermissionRequest('conv-1', 'Bash', 'test');
       await flushPromises();
 
-      // No crash
+      expect(logger.warn).toHaveBeenCalledWith('Failed to show notification', {
+        title: 'Action Requires Approval',
+        error: new Error('show() failed'),
+      });
     });
 
     it('should not throw if getConfig() rejects', async () => {
@@ -381,7 +389,10 @@ describe('NotificationService', () => {
       service.showPermissionRequest('conv-1', 'Bash', 'test');
       await flushPromises();
 
-      // No crash - error is caught internally
+      expect(logger.warn).toHaveBeenCalledWith('Failed to show notification', {
+        title: 'Action Requires Approval',
+        error: new Error('Config unavailable'),
+      });
     });
   });
 });

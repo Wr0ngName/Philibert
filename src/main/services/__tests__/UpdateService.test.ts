@@ -11,6 +11,7 @@
 
 import { EventEmitter } from 'node:events';
 
+import log from 'electron-log';
 import { afterEach, describe, it, expect, vi, beforeEach } from 'vitest';
 
 const { mockApp, mockNet, mockAutoUpdater } = vi.hoisted(() => {
@@ -69,6 +70,15 @@ function releasesAre(tags: string[]): void {
   });
 }
 
+// main.log itself is not what these tests check: written, it would go to the
+// mocked userData path, /mock/user/data/logs, which cannot be created.
+log.transports.file.level = false;
+
+/** The logger's `level`, silenced and watched: a test says what it expects logged. */
+function watchLog(level: 'warn' | 'error') {
+  return vi.spyOn(logger, level).mockImplementation(() => undefined);
+}
+
 function service(): UpdateService {
   const config = { getUpdateChannel: async () => 'rc' } as unknown as ConfigService;
   return new UpdateService(() => null, config);
@@ -78,6 +88,10 @@ beforeEach(() => {
   vi.clearAllMocks();
   mockAutoUpdater.reset();
   releasesAre(['v0.25.11-rc.1', 'v0.25.11-rc.2']);
+});
+
+afterEach(() => {
+  vi.restoreAllMocks();
 });
 
 describe('the updater', () => {
@@ -106,8 +120,10 @@ describe('installing the downloaded update', () => {
 
   it('says why it could not, with the file, a command to install it by hand and the release page', async () => {
     const updates = await downloaded();
+    const error = watchLog('error');
+    const failure = new Error('Command pkexec exited with code 127');
     mockAutoUpdater.quitAndInstall.mockImplementation(() => {
-      mockAutoUpdater.emit('error', new Error('Command pkexec exited with code 127'));
+      mockAutoUpdater.emit('error', failure);
     });
 
     expect(await updates.installUpdate()).toEqual({
@@ -118,6 +134,13 @@ describe('installing the downloaded update', () => {
       installCommand: `sudo apt install '${DEB}'`,
       releaseUrl: 'https://dev.web.wr0ng.name/wrongname/philibert/-/releases/v0.25.11-rc.2',
     });
+    // Once as any error of the updater, once as this install's.
+    expect(error.mock.calls).toEqual([
+      ['Update error', failure],
+      ['The update could not be installed', {
+        error: 'Command pkexec exited with code 127', tag: 'v0.25.11-rc.2', downloadedFile: DEB,
+      }],
+    ]);
   });
 
   it('reports it installed when the installer raised nothing — the app then quits', async () => {
@@ -133,9 +156,11 @@ describe('installing the downloaded update', () => {
     await updates.installUpdate();
 
     // A later error, from another check, is not this install's.
+    const error = watchLog('error');
     mockAutoUpdater.quitAndInstall.mockImplementation(() => undefined);
     mockAutoUpdater.emit('error', new Error('later'));
     expect(await updates.installUpdate()).toEqual({ installed: true });
+    expect(error).toHaveBeenCalledExactlyOnceWith('Update error', new Error('later'));
   });
 
   describe('made ready to quit first (setBeforeInstall)', () => {
@@ -161,12 +186,17 @@ describe('installing the downloaded update', () => {
       const updates = await downloaded();
       const abandoned = vi.fn();
       updates.setBeforeInstall(async () => true, abandoned);
+      const error = watchLog('error');
       mockAutoUpdater.quitAndInstall.mockImplementation(() => {
         mockAutoUpdater.emit('error', new Error('Command pkexec exited with code 127'));
       });
 
       expect(await updates.installUpdate()).toMatchObject({ installed: false, reason: 'failed' });
       expect(abandoned).toHaveBeenCalledTimes(1);
+      expect(error.mock.calls).toEqual([
+        ['Update error', new Error('Command pkexec exited with code 127')],
+        ['The update could not be installed', expect.objectContaining({ error: 'Command pkexec exited with code 127' })],
+      ]);
     });
 
     it('does not say so when it installed', async () => {
@@ -212,20 +242,20 @@ describe('checking for an update', () => {
   });
 
   it('says so when the updater does not update this kind of install', async () => {
-    const warn = vi.spyOn(logger, 'warn');
+    const warn = watchLog('warn');
     mockAutoUpdater.checkForUpdates.mockResolvedValue(null);
 
     const result = await service().checkForUpdates();
 
     expect(result).toEqual({ status: 'failed', reason: 'unsupported-install', version: '0.25.11-rc.2' });
-    expect(warn).toHaveBeenCalledWith('The updater is not active for this install', {
+    expect(warn).toHaveBeenCalledExactlyOnceWith('The updater is not active for this install', {
       platform: process.platform,
       latestVersion: '0.25.11-rc.2',
     });
   });
 
   it("says the release has no feed for this platform, not that there is no release", async () => {
-    const warn = vi.spyOn(logger, 'warn');
+    const warn = watchLog('warn');
     const info = vi.spyOn(logger, 'info');
     mockAutoUpdater.checkForUpdates.mockRejectedValue(
       new Error('Cannot find latest-linux.yml in the latest release artifacts (…/latest-linux.yml): HttpError: 404'),
@@ -234,7 +264,7 @@ describe('checking for an update', () => {
     const result = await service().checkForUpdates();
 
     expect(result).toEqual({ status: 'failed', reason: 'no-feed', version: '0.25.11-rc.2' });
-    expect(warn).toHaveBeenCalledWith('The release has no update feed for this platform', expect.objectContaining({
+    expect(warn).toHaveBeenCalledExactlyOnceWith('The release has no update feed for this platform', expect.objectContaining({
       platform: process.platform,
     }));
     expect(info).not.toHaveBeenCalledWith('No releases published to package registry yet');
@@ -257,9 +287,11 @@ describe('checking for an update', () => {
 
   it('says why the check failed, with the release it found', async () => {
     mockAutoUpdater.checkForUpdates.mockRejectedValue(new Error('net::ERR_CONNECTION_RESET'));
+    const error = watchLog('error');
 
     expect(await service().checkForUpdates())
       .toEqual({ status: 'failed', reason: 'error', version: '0.25.11-rc.2', message: 'net::ERR_CONNECTION_RESET' });
+    expect(error).toHaveBeenCalledExactlyOnceWith('Failed to check for updates', new Error('net::ERR_CONNECTION_RESET'));
   });
 
   it('asked again while it checks, joins the check under way', async () => {
@@ -307,7 +339,9 @@ describe('checking once an update is downloading or downloaded', () => {
   it('checks again once a download failed', async () => {
     const updates = await offered();
     mockAutoUpdater.downloadUpdate.mockRejectedValue(new Error('net::ERR_CONNECTION_RESET'));
+    const error = watchLog('error');
     await expect(updates.downloadUpdate()).rejects.toThrow();
+    expect(error).toHaveBeenCalledExactlyOnceWith('Failed to download update', new Error('net::ERR_CONNECTION_RESET'));
     mockAutoUpdater.checkForUpdates.mockResolvedValue({ updateInfo: { version: '0.25.11-rc.2' } });
 
     expect(await updates.checkForUpdates()).toEqual({ status: 'available', update: { version: '0.25.11-rc.2' } });

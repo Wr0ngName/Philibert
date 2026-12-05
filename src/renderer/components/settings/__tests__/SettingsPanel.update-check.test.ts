@@ -14,6 +14,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { DEFAULT_CONFIG, type UpdateCheckResult } from '@shared/types';
 
 import { useSettingsStore } from '../../../stores/settings';
+import { logger } from '../../../utils/logger';
 
 import { fakeElectron, mountSettings } from './support/settings-boundary';
 
@@ -30,6 +31,7 @@ beforeEach(() => {
 afterEach(() => {
   wrapper?.unmount();
   wrapper = null;
+  vi.restoreAllMocks();
 });
 
 async function onAbout(): Promise<NonNullable<typeof wrapper>> {
@@ -93,11 +95,13 @@ describe('checking for an update from About', () => {
 
   it('says why when the check could not be asked for at all', async () => {
     check.mockRejectedValue(new Error('UpdateService is not available'));
+    const error = vi.spyOn(logger, 'error').mockImplementation(() => {});
     await onAbout();
 
     await button().trigger('click');
     await flushPromises();
 
     expect(said()).toBe('Could not check: UpdateService is not available');
+    expect(error).toHaveBeenCalledExactlyOnceWith('Failed to check for updates', { error: new Error('UpdateService is not available') });
   });
 });

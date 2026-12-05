@@ -15,6 +15,7 @@ import { setActivePinia, createPinia } from 'pinia';
 import { describe, it, expect, beforeEach, afterEach, vi } from 'vitest';
 
 import { DEFAULT_CONFIG } from '../../../shared/types';
+import { logger } from '../../utils/logger';
 import { useFilesStore } from '../files';
 import { useSettingsStore } from '../settings';
 
@@ -89,6 +90,7 @@ describe('useFilesStore', () => {
 
   afterEach(() => {
     vi.clearAllMocks();
+    vi.restoreAllMocks();
   });
 
   // ===========================================================================
@@ -220,6 +222,7 @@ describe('useFilesStore', () => {
 
     it('should set error on failure', async () => {
       mockElectron.files.selectDirectory.mockRejectedValue(new Error('Dialog error'));
+      const error = vi.spyOn(logger, 'error').mockImplementation(() => {});
 
       const settingsStore = useSettingsStore();
       await settingsStore.loadConfig();
@@ -228,6 +231,7 @@ describe('useFilesStore', () => {
       await store.selectDirectory();
 
       expect(store.error).toBe('Failed to select directory');
+      expect(error).toHaveBeenCalledExactlyOnceWith('Failed to select directory', new Error('Dialog error'));
     });
   });
 
@@ -284,11 +288,13 @@ describe('useFilesStore', () => {
 
     it('should set error on failure', async () => {
       mockElectron.files.listDirectory.mockRejectedValue(new Error('Permission denied'));
+      const error = vi.spyOn(logger, 'error').mockImplementation(() => {});
 
       const store = useFilesStore();
       await store.loadFileTree();
 
       expect(store.error).toBe('Failed to load file tree');
+      expect(error).toHaveBeenCalledExactlyOnceWith('Failed to load file tree', new Error('Permission denied'));
     });
 
     it('should clear error before loading', async () => {
@@ -428,12 +434,14 @@ describe('useFilesStore', () => {
 
     it('should return null on error', async () => {
       mockElectron.files.read.mockRejectedValue(new Error('File not found'));
+      const error = vi.spyOn(logger, 'error').mockImplementation(() => {});
 
       const store = useFilesStore();
       const content = await store.readFile('/home/user/project/missing.ts');
 
       expect(content).toBeNull();
       expect(store.error).toBe('Failed to read file');
+      expect(error).toHaveBeenCalledExactlyOnceWith('Failed to read file', new Error('File not found'));
     });
   });
 

@@ -7,10 +7,11 @@
  */
 
 import { flushPromises, mount } from '@vue/test-utils';
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { afterEach, describe, it, expect, vi, beforeEach } from 'vitest';
 
 import type { AuthStatus, ClaudeAccount } from '@shared/types';
 
+import { logger } from '../../../utils/logger';
 import AuthForm from '../AuthForm.vue';
 
 const OAUTH: AuthStatus = { isAuthenticated: true, method: 'oauth', displayName: 'Claude Pro/Max Account' };
@@ -35,6 +36,10 @@ describe('the account shown under Authentication', () => {
   beforeEach(() => {
     vi.clearAllMocks();
     (window as unknown as { electron: unknown }).electron = { auth, config: { set: vi.fn() } };
+  });
+
+  afterEach(() => {
+    vi.restoreAllMocks();
   });
 
   it('shows the email and plan of an OAuth login', async () => {
@@ -86,11 +91,13 @@ describe('the account shown under Authentication', () => {
   it('says so when the bridge call itself fails', async () => {
     auth.getStatus.mockResolvedValue(OAUTH);
     auth.getAccount.mockRejectedValue(new Error('channel closed'));
+    const warn = vi.spyOn(logger, 'warn').mockImplementation(() => {});
 
     const wrapper = mount(AuthForm);
     await flushPromises();
 
     expect(accountLine(wrapper)).toBe('Could not read which account this is.');
+    expect(warn).toHaveBeenCalledExactlyOnceWith('Failed to read the logged-in account', { error: new Error('channel closed') });
   });
 
   it('shows no account line for an API key, and does not ask', async () => {

@@ -19,6 +19,7 @@ import { describe, it, expect, vi, beforeEach, afterEach } from 'vitest';
 import { DEFAULT_CONFIG } from '@shared/types';
 
 import { useSettingsStore } from '../../../stores/settings';
+import { logger } from '../../../utils/logger';
 
 import { fakeElectron, mountSettings } from './support/settings-boundary';
 
@@ -73,6 +74,7 @@ afterEach(() => {
   wrapper?.unmount();
   wrapper = null;
   vi.unstubAllGlobals();
+  vi.restoreAllMocks();
 });
 
 describe('dictation in Settings', () => {
@@ -211,11 +213,16 @@ describe('dictation in Settings', () => {
 
     it('says why when it could not be, and that dictating tries again', async () => {
       prepareModel.mockRejectedValue(new Error('Downloading the speech model failed: HTTP 503'));
+      const warn = vi.spyOn(logger, 'warn').mockImplementation(() => {});
       const panel = await open();
       await language(panel).setValue('en');
       await save(panel);
       await flushPromises();
       expect(panel.find('.speech-download-error').text()).toBe('Downloading the speech model failed: HTTP 503. Dictating will try again.');
+      expect(warn).toHaveBeenCalledExactlyOnceWith('Could not download the speech model ahead of use', {
+        model: 'base.en',
+        error: new Error('Downloading the speech model failed: HTTP 503'),
+      });
     });
   });
 
