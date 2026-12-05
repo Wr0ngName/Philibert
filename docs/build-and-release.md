@@ -137,8 +137,12 @@ that step 7 pulls in the opposite direction and must give way.
 5. **Verify lockfile integrity:**
    ```bash
    npm ci --ignore-scripts --dry-run           # must not error
-   grep -c '@emnapi/core' package-lock.json    # should be 6
-   grep -c '@emnapi/runtime' package-lock.json  # should be 6
+   # the same counts as at the last release tag (13 each at v0.32.6):
+   # fewer means npm pruned them, see Version Bump above
+   for p in @emnapi/core @emnapi/runtime; do
+     echo "$p now=$(grep -c "$p" package-lock.json)" \
+       "last=$(git show "$(git describe --tags --abbrev=0)":package-lock.json | grep -c "$p")"
+   done
    ```
 6. **Validate the CI config** if `.gitlab-ci.yml` changed:
    ```bash
