@@ -16,17 +16,6 @@ shows it too. Earlier notes are in this file at their tag
 (`git show v0.31.0:RELEASE_NOTES.md`). Each bullet on one line: the app shows
 a line break inside a bullet as one.
 
-## 0.32.6
+## 0.32.7
 
-- **New:** commands run sandboxed, in the allowed folders and sites only. Linux needs bubblewrap and socat.
-- **New:** one list of folders Claude may change; a sandboxed command asks before reaching a new site.
-- **New:** "Edit without asking" switch, and every permission in force listed, in the shield menu.
-- **New:** approval card with Deny, Allow, and a menu saying exactly what each option allows.
-- **New:** "Advanced settings" switch: everyday settings shown, the rest and the Tools tab once on.
-- **New:** dictation language picked by name; its model downloads on Save, and unused ones are deleted.
-- **New:** each discussion keeps its own unsent text and images when you switch to another.
-- **Changed:** discussions are archived after 2 weeks by default, while they can still be brought back.
-- **Fixed:** removing a permission really removes it; "Allow for this session" allows only what it names.
-- **Fixed:** a site allowed for the project is not asked again; a network ask no longer outlives its command.
-- **Fixed:** an allowed command reads Running while it runs, not Done; the running-discussions count is orange.
-- **Updated:** Claude Code 2.1.332.
+- **Fixed:** a project folder that cannot be found is named as such, not reported as Claude Code failing to launch.
