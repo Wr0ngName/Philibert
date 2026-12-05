@@ -53,9 +53,10 @@ export default defineConfig({
     // the include pattern and fail on happy-dom's zero heights, which is
     // exactly the false signal those tests exist to replace.
     exclude: ['node_modules', 'dist', 'src/**/*.browser.test.ts'],
-    // See the file: without it, documents parsed in a test are kept alive
-    // until its whole file ends.
-    setupFiles: ['src/test-setup/release-kept-objects.ts'],
+    // See each file. release-kept-objects: without it, documents parsed in a
+    // test are kept alive until its whole file ends. no-unasserted-logs: a
+    // warning or an error a test prints fails it.
+    setupFiles: ['src/test-setup/release-kept-objects.ts', 'src/test-setup/no-unasserted-logs.ts'],
     coverage: {
       reporter: ['text', 'json', 'html'],
       exclude: ['node_modules/', 'src/**/*.d.ts'],

@@ -72,6 +72,8 @@ export default defineConfig({
   plugins: [vue()],
   test: {
     include: ['src/**/*.browser.test.ts'],
+    // A warning or an error a test prints fails it: see the file.
+    setupFiles: ['src/test-setup/no-unasserted-logs.ts'],
     browser: {
       enabled: true,
       provider: playwright(),

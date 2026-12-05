@@ -139,6 +139,11 @@ npm run test:browser
 - The browser suite does not run in CI: the runner has too little memory for a
   browser alongside the build. Run it locally before pushing a change to
   anything it covers.
+- A test that prints a warning or an error fails, in both suites
+  (`src/test-setup/no-unasserted-logs.ts`). One that causes a failure on
+  purpose spies on the logger, which silences it, and asserts what was logged:
+  `vi.spyOn(logger, 'error').mockImplementation(() => {})`, then
+  `expect(error).toHaveBeenCalledExactlyOnceWith(…)`.
 
 ### Seeing a change in the app
 Tests are not the last word: drive the changed screen in the real app.
