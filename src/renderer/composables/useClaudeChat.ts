@@ -939,7 +939,14 @@ export function useClaudeChat() {
       // If anything is still flagged streaming after this, the spinner will
       // stay on screen regardless of isLoading — say so loudly rather than
       // leaving it to be discovered in the UI.
-      const stillStreaming = chatStore.messages.filter((m) => m.isStreaming).length;
+      //
+      // Only for the conversation on screen: `messages` is its list, and its
+      // spinner the one showing. A turn ending in another conversation while
+      // this one still answers counted this one's streaming message as its
+      // own, and warned of a stuck spinner that was not.
+      const stillStreaming = conversationId === chatStore.currentConversationId
+        ? chatStore.messages.filter((m) => m.isStreaming).length
+        : 0;
       if (stillStreaming > 0) {
         logger.warn('[turn] spinner will persist — messages still marked streaming', {
           conversationId,

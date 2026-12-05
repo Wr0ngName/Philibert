@@ -85,6 +85,7 @@ import { ConversationService } from '../../../main/services/ConversationService'
 import { findSessionTranscript } from '../../../main/services/claude/transcript-files';
 import { IPC_CHANNELS } from '../../../shared/types';
 import ChatWindow from '../../components/chat/ChatWindow.vue';
+import { logger } from '../../utils/logger';
 import { useChatStore } from '../chat';
 import { useConversationsStore } from '../conversations';
 import { useSettingsStore } from '../settings';
@@ -223,6 +224,7 @@ describe('a conversation through the real persistence stack', () => {
   afterEach(() => {
     mounted?.unmount();
     mounted = null;
+    vi.restoreAllMocks();
   });
 
   /**
@@ -307,6 +309,7 @@ describe('a conversation through the real persistence stack', () => {
     // rather than the current-conversation one — a path the sequential tests
     // never exercise.
     const wrapper = mountApp();
+    const warn = vi.spyOn(logger, 'warn');
 
     const alpha = conversations.createNewConversation();
     await send(wrapper, 'alpha question');
@@ -335,6 +338,9 @@ describe('a conversation through the real persistence stack', () => {
     ]);
     expect(diskContents(alpha)).toEqual(['alpha question', 'alpha answer']);
     expect(diskContents(bravo)).toEqual(['bravo question', 'bravo answer']);
+    // Alpha ended while bravo, on screen, still answered: bravo's streaming
+    // message is not alpha's spinner left on.
+    expect(warn).not.toHaveBeenCalledWith('[turn] spinner will persist — messages still marked streaming', expect.anything());
   });
 
   it('keeps a second turn taken in a conversation returned to', async () => {
