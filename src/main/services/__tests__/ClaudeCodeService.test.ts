@@ -114,13 +114,22 @@ vi.mock('../../utils/logger', () => ({
   setLogLevel: vi.fn(),
 }));
 
-// Mock fs (used by handleAuthInvalidated for credentials file cleanup)
+/** Every project folder is there, unless a test says one is not (project-folder). Set again before each test. */
+const { folderThere } = vi.hoisted(() => ({ folderThere: async () => ({ isDirectory: () => true }) }));
+
+// Mock fs (used by handleAuthInvalidated for credentials file cleanup).
 vi.mock('fs', () => ({
   existsSync: vi.fn(() => false),
   unlinkSync: vi.fn(),
   mkdirSync: vi.fn(),
   writeFileSync: vi.fn(),
+  promises: { stat: vi.fn(folderThere) },
 }));
+
+/** What fs says of a folder that is not there. */
+const ENOENT = Object.assign(new Error("ENOENT: no such file or directory, stat 'I:\\stand_alone'"), { code: 'ENOENT' });
+/** What the app says of it (project-folder). */
+const MISSING_FOLDER_NOTICE = 'The project folder I:\\stand_alone cannot be found. If it is on a drive or share that is not connected, connect it; if it was moved, open it from where it is now.';
 
 // The app's own folders: Electron's app is not there in tests.
 vi.mock('../../utils/paths', async (importOriginal) => ({
@@ -157,6 +166,8 @@ describe('ClaudeCodeService', () => {
 
   beforeEach(async () => {
     vi.clearAllMocks();
+    // A folder one test said was not there stays its own, even one the test did not start in.
+    vi.mocked(fs.promises.stat).mockReset().mockImplementation(folderThere as never);
     // Clear store data between tests
     for (const k of Object.keys(mockStoreData)) delete mockStoreData[k];
 
@@ -1987,6 +1998,32 @@ describe('ClaudeCodeService', () => {
       );
     });
 
+    // Started in a folder that is not there, the CLI failed with ENOENT, which
+    // the SDK words as its binary not matching the system's libc (a Windows
+    // user's log, project on I:\ while that drive was gone).
+    it('says a project folder that is not there in its own words, and starts no CLI in it', async () => {
+      vi.mocked(fs.promises.stat).mockRejectedValueOnce(ENOENT);
+
+      await service.sendMessage(TEST_CONV_ID, 'Hi', 'I:\\stand_alone');
+
+      expect(mockSend).toHaveBeenCalledWith(IPC_CHANNELS.CLAUDE_ERROR, TEST_CONV_ID, MISSING_FOLDER_NOTICE);
+      expect(mockQuery).not.toHaveBeenCalled();
+      expect(service.isConversationActive(TEST_CONV_ID)).toBe(false);
+    });
+
+    it('starts the discussion once its folder is back', async () => {
+      vi.mocked(fs.promises.stat).mockRejectedValueOnce(ENOENT);
+      await service.sendMessage(TEST_CONV_ID, 'Hi', 'I:\\stand_alone');
+      mockSend.mockClear();
+      mockQuery.mockReturnValue(createMockQueryIterator([]));
+
+      await service.sendMessage(TEST_CONV_ID, 'Hi again', 'I:\\stand_alone');
+
+      expect(mockQuery).toHaveBeenCalledTimes(1);
+      expect(mockQuery.mock.calls[0]![0].options.cwd).toBe('I:\\stand_alone');
+      expect(mockSend).not.toHaveBeenCalledWith(IPC_CHANNELS.CLAUDE_ERROR, TEST_CONV_ID, expect.anything());
+    });
+
     it('should auto-clear credentials and notify on 401 error', async () => {
       mockQuery.mockImplementation(() => {
         throw new Error('API returned 401 unauthorized');
@@ -3741,6 +3778,13 @@ describe('ClaudeCodeService', () => {
         expect(toggleElsewhere).not.toHaveBeenCalled();
         here.close();
         elsewhere.close();
+      });
+
+      it("says a project folder that is not there, rather than the CLI's words for it", async () => {
+        vi.mocked(fs.promises.stat).mockRejectedValueOnce(ENOENT);
+
+        await expect(service.getProjectToolStatuses('I:\\stand_alone')).rejects.toThrow(MISSING_FOLDER_NOTICE);
+        expect(mockQuery).not.toHaveBeenCalled();
       });
 
       it('says why an action failed, rather than that nothing could start', async () => {

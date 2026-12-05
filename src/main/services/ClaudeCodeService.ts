@@ -85,6 +85,7 @@ import {
   type TaskOutputChunk,
   type ThinkingMode,
 } from '../../shared/types';
+import { FileSystemError } from '../errors';
 import { AsyncChannel } from '../utils/AsyncChannel';
 import { createSender } from '../utils/ipc-helpers';
 import logger from '../utils/logger';
@@ -113,6 +114,7 @@ import { additionalFolders, fileProtectionHook, type FolderSources } from './cla
 import { observeCanUseToolRequests, type CanUseToolRequest } from './claude/can-use-tool-requests';
 import { claudeAiConnectorAuthPage, readGlobalToolStatuses } from './claude/connectors';
 import { FILE_WRITE_TOOLS_MATCHER } from './claude/file-protection';
+import { missingProjectFolderNotice } from './claude/project-folder';
 import { resumePointBefore } from './claude/rewind-point';
 import { sandboxBlocker, sandboxUsable } from './claude/sandboxDependencies';
 import { describeSystemPrompt, sdkSystemPrompt, systemPromptFor } from './claude/system-prompt-options';
@@ -1471,11 +1473,13 @@ export class ClaudeCodeService {
   ): Promise<string | null> {
     const selectedModel = settings.model;
 
-    // A sandbox that cannot start: said in the app's words, before the CLI
-    // says it in its own (see sandboxDependencies).
-    const blocker = settings.sandboxed ? await sandboxBlocker(process.platform, process.env.PATH ?? '') : null;
+    // A project folder that is not there, or a sandbox that cannot start:
+    // said in the app's words, before the CLI says it in its own (see
+    // project-folder and sandboxDependencies).
+    const blocker = await missingProjectFolderNotice(workingDirectory)
+      ?? (settings.sandboxed ? await sandboxBlocker(process.platform, process.env.PATH ?? '') : null);
     if (blocker) {
-      logger.warn('Sandboxed discussion not started: its sandbox cannot run', { conversationId, blocker });
+      logger.warn('Discussion not started', { conversationId, workingDirectory, blocker });
       this.processingSessions.delete(conversationId);
       this.emitActiveQueryCount();
       this.emitError(conversationId, blocker);
@@ -3655,6 +3659,10 @@ export class ClaudeCodeService {
   ): Promise<T | null> {
     const hasAuthCreds = await this.authValidator.hasAuth();
     if (!hasAuthCreds) return null;
+
+    // Before the CLI is started there, which would end in its words for a missing folder: see project-folder.
+    const missingFolder = cwd ? await missingProjectFolderNotice(cwd) : null;
+    if (missingFolder) throw new FileSystemError(missingFolder, cwd, 'PROJECT_FOLDER_MISSING');
 
     const authEnv = await this.authValidator.setupAuthEnv();
     const originalEnv: Record<string, string | undefined> = {};
