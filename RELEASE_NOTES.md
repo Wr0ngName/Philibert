@@ -16,6 +16,7 @@ shows it too. Earlier notes are in this file at their tag
 (`git show v0.31.0:RELEASE_NOTES.md`). Each bullet on one line: the app shows
 a line break inside a bullet as one.
 
-## 0.32.7
+## 0.32.8
 
-- **Fixed:** a project folder that cannot be found is named as such, not reported as Claude Code failing to launch.
+- **Fixed:** after Stop, a discussion answering a message sent during the turn shows as active until the answer ends.
+- **Fixed:** Stop no longer shows an error message, nor an error notification.
