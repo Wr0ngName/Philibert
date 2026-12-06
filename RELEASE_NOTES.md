@@ -20,3 +20,5 @@ a line break inside a bullet as one.
 
 - **Fixed:** after Stop, a discussion answering a message sent during the turn shows as active until the answer ends.
 - **Fixed:** Stop no longer shows an error message, nor an error notification.
+- **Fixed:** closing Philibert no longer installs a downloaded update in the background; the banner's button does.
+- **Changed:** the update banner's "Restart Now" button is now "Install update".

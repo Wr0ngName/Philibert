@@ -1,8 +1,8 @@
 /**
- * Restarting to install a downloaded update, from the banner. The main
- * process asks first when work is in flight that restarting would stop, as
- * quitting does (CloseGuard.prepareToQuitForUpdate): kept working, nothing
- * is installed, and the banner stays as it was, to restart later. A failed
+ * Installing a downloaded update, from the banner. The main process asks
+ * first when work is in flight that installing would stop, as quitting does
+ * (CloseGuard.prepareToQuitForUpdate): kept working, nothing is installed,
+ * and the banner stays as it was, to install later. A failed
  * install says why, with what to do by hand.
  *
  * The banner is real; only the preload API is faked.
@@ -52,8 +52,8 @@ async function ready(): Promise<NonNullable<typeof wrapper>> {
 }
 
 async function restartNow(): Promise<void> {
-  const button = wrapper!.findAll('button').find((b) => b.text() === 'Restart Now');
-  if (!button) throw new Error('no Restart Now button');
+  const button = wrapper!.findAll('button').find((b) => b.text() === 'Install update');
+  if (!button) throw new Error('no Install update button');
   await button.trigger('click');
   await flushPromises();
 }
@@ -70,7 +70,7 @@ describe('restarting to install from the banner', () => {
     expect(install).toHaveBeenCalledTimes(1);
     expect(text()).toContain('Update v0.33.0 ready to install');
     expect(text()).not.toContain('could not be installed');
-    expect(wrapper!.findAll('button').some((b) => b.text() === 'Restart Now')).toBe(true);
+    expect(wrapper!.findAll('button').some((b) => b.text() === 'Install update')).toBe(true);
   });
 
   it('says why when the install failed, with the command to install it by hand', async () => {

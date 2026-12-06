@@ -193,7 +193,7 @@ describe("an update's what's new, from its feed to the dialog", () => {
 
     await openWhatsNew();
     expect(dialogButton('Download')).toBeUndefined();
-    dialogButton('Restart Now')!.click();
+    dialogButton('Install update')!.click();
     await flushPromises();
     expect(autoUpdater.value!.quitAndInstall).toHaveBeenCalledOnce();
   });
@@ -235,7 +235,7 @@ describe('installing the downloaded update', () => {
   }
 
   function restartNow() {
-    return banner!.findAll('button').find((b) => b.text() === 'Restart Now');
+    return banner!.findAll('button').find((b) => b.text() === 'Install update');
   }
 
   /** The installer, run by electron-updater, fails: it reports an error event during the call, and throws nothing. */

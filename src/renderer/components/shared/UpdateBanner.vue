@@ -88,7 +88,7 @@ const commandCopied = ref(false);
 async function installUpdate() {
   installFailure.value = null;
   const result = await window.electron?.update.install();
-  // Kept working, when asked about what restarting would stop: as before.
+  // Kept working, when asked about what installing would stop: as before.
   if (result && !result.installed && result.reason === 'failed') installFailure.value = result;
 }
 
@@ -281,7 +281,7 @@ function formatBytes(bytes: number): string {
             class="btn-sm btn-primary"
             @click="installUpdate"
           >
-            Restart Now
+            Install update
           </button>
           <button
             class="btn-sm btn-ghost"
@@ -322,7 +322,7 @@ function formatBytes(bytes: number): string {
             class="btn-sm btn-primary"
             @click="showNotes = false; installUpdate()"
           >
-            Restart Now
+            Install update
           </button>
         </template>
       </Modal>

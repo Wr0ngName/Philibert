@@ -286,14 +286,14 @@ export function installCloseGuard(
     try {
       const { response } = await dialog.showMessageBox(window, {
         type: 'warning',
-        buttons: ['Keep working', leaving === 'quit' ? 'Quit anyway' : 'Restart anyway'],
+        buttons: ['Keep working', leaving === 'quit' ? 'Quit anyway' : 'Install anyway'],
         defaultId: 0,
         cancelId: 0,
         title: 'Work still in progress',
-        message: leaving === 'quit' ? 'Quit Philibert?' : 'Restart Philibert to update?',
+        message: leaving === 'quit' ? 'Quit Philibert?' : 'Install the update now?',
         detail: leaving === 'quit'
           ? `${summary}. Quitting stops ${stops}.`
-          : `${summary}. Restarting to install the update stops ${stops}.`,
+          : `${summary}. Installing the update closes Philibert, which stops ${stops}.`,
       });
       return response === 1;
     } catch (error) {

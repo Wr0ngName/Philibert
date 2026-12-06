@@ -416,16 +416,16 @@ describe('restarting to install an update (prepareToQuitForUpdate)', () => {
   it('with work running, asks as quitting does, saying restarting stops it', async () => {
     const { win } = fakeWindow();
     const flush = vi.fn(async () => {});
-    showMessageBox.mockResolvedValue({ response: 1 }); // Restart anyway
+    showMessageBox.mockResolvedValue({ response: 1 }); // Install anyway
     const guard = installCloseGuard(win as never, () => ({ turns: 1, tasks: 2 }), flush, noWrites, noScreen);
 
     expect(await guard.prepareToQuitForUpdate()).toBe(true);
 
     expect(showMessageBox).toHaveBeenCalledTimes(1);
     const options = showMessageBox.mock.calls[0][1];
-    expect(options.buttons).toEqual(['Keep working', 'Restart anyway']);
-    expect(options.message).toBe('Restart Philibert to update?');
-    expect(options.detail).toBe('1 conversation still working and 2 background tasks still running. Restarting to install the update stops them.');
+    expect(options.buttons).toEqual(['Keep working', 'Install anyway']);
+    expect(options.message).toBe('Install the update now?');
+    expect(options.detail).toBe('1 conversation still working and 2 background tasks still running. Installing the update closes Philibert, which stops them.');
     expect(flush).toHaveBeenCalledTimes(1);
   });
 

@@ -85,7 +85,12 @@ export class UpdateService {
     }
 
     autoUpdater.autoDownload = false;
-    autoUpdater.autoInstallOnAppQuit = true;
+    // Installed only when the user says so, from the banner. Installed on
+    // quit, it ran silently after the window closed, for minutes with the
+    // offline build's Git Bash, and stopped every Philibert started
+    // meanwhile: measured on Windows, each start closed by itself after a
+    // few seconds, with nothing on screen to say an update was installing.
+    autoUpdater.autoInstallOnAppQuit = false;
     // Into main.log. Left to its default, electron-updater logs to the
     // console, which no installed app has: the command an install ran, and
     // what it printed when it failed, were lost.
@@ -362,7 +367,7 @@ export class UpdateService {
       logger.info('Update install held: the user kept working');
       return { installed: false, reason: 'kept-working' };
     }
-    logger.info('Installing update and restarting');
+    logger.info('Installing update');
     let failure: Error | null = null;
     const onError = (error: Error) => { failure = error; };
     autoUpdater.on('error', onError);

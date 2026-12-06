@@ -34,7 +34,8 @@ const { mockApp, mockNet, mockAutoUpdater } = vi.hoisted(() => {
     quitAndInstall: vi.fn(),
     requestHeaders: undefined as unknown,
     autoDownload: true,
-    autoInstallOnAppQuit: false,
+    // electron-updater's default (AppUpdater).
+    autoInstallOnAppQuit: true,
     logger: null as unknown,
   };
   return {
@@ -102,9 +103,17 @@ describe('the updater', () => {
 
     expect(mockAutoUpdater.logger).toBe(logger);
   });
+
+  // Installed on quit, the update ran silently once the window closed, and
+  // stopped every Philibert started while it worked.
+  it('installs nothing when the app quits', () => {
+    service();
+
+    expect(mockAutoUpdater.autoInstallOnAppQuit).toBe(false);
+  });
 });
 
-// Reported: on Linux, "Restart now" did nothing. pkexec found no polkit
+// Reported: on Linux, "Restart now" (now "Install update") did nothing. pkexec found no polkit
 // agent for the app's process and exited 127; electron-updater reported it
 // as an event, not a throw, so nothing reached the button.
 describe('installing the downloaded update', () => {
