@@ -142,6 +142,18 @@ async function submit(wrapper: ReturnType<typeof mount>, text: string) {
   await settle();
 }
 
+/**
+ * Press Stop, and end the turn as the main process then does: with a done,
+ * once the CLI's result for the interrupt is in. Not before — after the stop
+ * the run can still go on (InputBox.send-during-turn.integration.test.ts).
+ */
+async function stop(wrapper: ReturnType<typeof mount>) {
+  await wrapper.findAll('button').find((b) => b.text().includes('Stop'))!.trigger('click');
+  await settle();
+  emitIpc(IPC_CHANNELS.CLAUDE_DONE, CONV);
+  await settle();
+}
+
 describe('queueing prompts during a turn', () => {
   let chat: ReturnType<typeof useChatStore>;
 
@@ -267,8 +279,7 @@ describe('queueing prompts during a turn', () => {
     await settle();
     await submit(wrapper, 'after you stop');
 
-    await wrapper.findAll('button').find((b) => b.text().includes('Stop'))!.trigger('click');
-    await settle();
+    await stop(wrapper);
 
     expect(sentPrompts()).toEqual([]);
     expect(chat.queuedPrompts).toHaveLength(1);
@@ -297,8 +308,7 @@ describe('queueing prompts during a turn', () => {
     await settle();
     await submit(wrapper, 'send this when I say');
 
-    await wrapper.findAll('button').find((b) => b.text().includes('Stop'))!.trigger('click');
-    await settle();
+    await stop(wrapper);
     expect(sentPrompts()).toEqual([]);
 
     const sendNow = wrapper.findAll('button').find((b) => b.text().includes('Send now'));
@@ -416,16 +426,15 @@ describe('queueing prompts during a turn', () => {
   });
 
   it('does not release the queue by itself after the user stops a turn', async () => {
-    // The re-check watches the loading flag, which an abort also clears — so
-    // without an explicit hold, stopping a turn would immediately start the
-    // next queued prompt, which is the opposite of what Stop means.
+    // The stopped turn ends with a done like any other, which releases the
+    // queue — so without an explicit hold, stopping a turn would immediately
+    // start the next queued prompt, which is the opposite of what Stop means.
     const wrapper = mountHost();
     chat.setLoading(CONV, true);
     await settle();
     await submit(wrapper, 'after you stop');
 
-    await wrapper.findAll('button').find((b) => b.text().includes('Stop'))!.trigger('click');
-    await settle();
+    await stop(wrapper);
 
     expect(sentPrompts()).toEqual([]);
     expect(chat.queuedPrompts).toHaveLength(1);
@@ -441,8 +450,7 @@ describe('queueing prompts during a turn', () => {
 
     expect(wrapper.text()).toContain('sent when this turn finishes');
 
-    await wrapper.findAll('button').find((b) => b.text().includes('Stop'))!.trigger('click');
-    await settle();
+    await stop(wrapper);
 
     expect(wrapper.text()).toContain('paused');
     expect(wrapper.text()).toContain('Send now');

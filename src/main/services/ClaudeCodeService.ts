@@ -294,6 +294,13 @@ interface SessionInstance {
    */
   unpromptedTurn: boolean;
   /**
+   * Whether the user stopped the turn, and its result has not come yet. An
+   * interrupted turn ends on an `error_during_execution` result (measured on
+   * 2.1.332: "[ede_diagnostic] result_type=user …"), which is the stop the
+   * user asked for, not a failure to report. See abort.
+   */
+  stopRequested: boolean;
+  /**
    * Messages sent while a turn was running that Claude has not read yet: each
    * uuid, with the turn's join key it replaced (`pendingTurnUuid` before it
    * was sent), which taking it back restores. See sendDuringTurn and
@@ -1876,6 +1883,7 @@ export class ClaudeCodeService {
         resumedSessionId: shouldResume ? resumeSessionId! : null,
         pendingTurnUuid: firstTurnUuid,
         unpromptedTurn: false,
+        stopRequested: false,
         deliveringPrompts: new Map<string, string | null>(),
         takingBack: new Set<string>(),
         requestedModel: selectedModel,
@@ -2049,7 +2057,13 @@ export class ClaudeCodeService {
           // error_during_execution result that doesn't match the resume-failure
           // pattern would silently emit DONE and leave the user with no
           // explanation of why nothing came back from Claude.
-          if (resultSubtype && resultSubtype !== 'success') {
+          // The result a Stop produces is the stop itself. Only the first
+          // result after it: the one the interrupt ends.
+          const stoppedByUser = !!session?.stopRequested && resultSubtype === 'error_during_execution';
+          if (session) session.stopRequested = false;
+          if (stoppedByUser) {
+            logger.info('Turn stopped by the user', { conversationId });
+          } else if (resultSubtype && resultSubtype !== 'success') {
             const resultError = resolveResultError(
               sdkMessage as { error?: string; errors?: string[] },
             );
@@ -2760,11 +2774,15 @@ export class ClaudeCodeService {
     const instance = this.activeSessions.get(conversationId);
     if (!instance) {
       logger.debug('No active session to abort', { conversationId });
+      // No turn, so no done to come: the set of conversations at work tells
+      // the window this one is not, should it still show it so.
+      this.emitActiveQueryCount();
       return;
     }
 
     // Clear pending permissions (dismisses permission dialogs immediately)
     instance.permissionManager.clearPendingPermissions();
+    instance.stopRequested = true;
 
     try {
       await instance.query.interrupt();

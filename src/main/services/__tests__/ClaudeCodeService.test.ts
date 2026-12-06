@@ -1837,6 +1837,93 @@ describe('ClaudeCodeService', () => {
       await expect(service.abort(TEST_CONV_ID)).resolves.not.toThrow();
     });
 
+    it('tells the window no turn is running when there is nothing to stop', async () => {
+      // No done will come, so the set of conversations at work is what
+      // corrects a window that still shows this one busy.
+      await service.abort(TEST_CONV_ID);
+
+      expect(mockSend).toHaveBeenCalledWith(IPC_CHANNELS.CLAUDE_ACTIVE_QUERIES, 0, expect.any(Number), 0, []);
+    });
+
+    /**
+     * A turn that ends on `error_during_execution` once interrupted, as the
+     * bundled CLI does (stop-during-turn.cli.test.ts): stopped by `abort`, or
+     * by `end` for a run that fails so without being stopped.
+     */
+    function interruptibleTurn() {
+      let end!: () => void;
+      const ended = new Promise<void>((resolve) => { end = resolve; });
+      const iterator = {
+        [Symbol.asyncIterator]: async function* () {
+          yield { type: 'system', subtype: 'init', session_id: 'stoppable-session', slash_commands: [] };
+          await ended;
+          yield {
+            type: 'result', subtype: 'error_during_execution', origin: { kind: 'human' }, num_turns: 1, duration_ms: 5, is_error: true,
+            errors: ['[ede_diagnostic] result_type=user last_content_type=n/a stop_reason=null'],
+          };
+        },
+        interrupt: vi.fn(async () => end()),
+        supportedCommands: vi.fn().mockResolvedValue([]),
+        supportedModels: vi.fn().mockResolvedValue([]),
+        setModel: vi.fn().mockResolvedValue(undefined),
+        close: vi.fn(),
+      };
+      mockQuery.mockReturnValue(iterator);
+      return { end };
+    }
+
+    it('reports the result a stop causes as the end of the turn, not as an error', async () => {
+      interruptibleTurn();
+      await service.sendMessage(TEST_CONV_ID, 'Hello', '/home/user');
+
+      await service.abort(TEST_CONV_ID);
+
+      await vi.waitFor(() => expect(mockSend).toHaveBeenCalledWith(IPC_CHANNELS.CLAUDE_DONE, TEST_CONV_ID));
+      expect(mockSend).not.toHaveBeenCalledWith(IPC_CHANNELS.CLAUDE_ERROR, TEST_CONV_ID, expect.anything());
+      expect(mockNotificationService.showError).not.toHaveBeenCalled();
+    });
+
+    it('still reports error_during_execution that no stop caused', async () => {
+      const { end } = interruptibleTurn();
+      await service.sendMessage(TEST_CONV_ID, 'Hello', '/home/user');
+
+      end();
+
+      await vi.waitFor(() => expect(mockSend).toHaveBeenCalledWith(IPC_CHANNELS.CLAUDE_DONE, TEST_CONV_ID));
+      expect(mockSend).toHaveBeenCalledWith(IPC_CHANNELS.CLAUDE_ERROR, TEST_CONV_ID, expect.any(String));
+    });
+
+    it('reports the next turn\'s error_during_execution after a stop', async () => {
+      // The stop covers the one result it causes, not every later one.
+      let endTurn!: () => void;
+      let results = 0;
+      const iterator = {
+        [Symbol.asyncIterator]: async function* () {
+          yield { type: 'system', subtype: 'init', session_id: 'stoppable-session', slash_commands: [] };
+          for (;;) {
+            await new Promise<void>((resolve) => { endTurn = resolve; });
+            results += 1;
+            yield { type: 'result', subtype: 'error_during_execution', origin: { kind: 'human' }, num_turns: 1, duration_ms: 5, is_error: true, errors: ['boom'] };
+          }
+        },
+        interrupt: vi.fn(async () => endTurn()),
+        supportedCommands: vi.fn().mockResolvedValue([]),
+        supportedModels: vi.fn().mockResolvedValue([]),
+        setModel: vi.fn().mockResolvedValue(undefined),
+        close: vi.fn(),
+      };
+      mockQuery.mockReturnValue(iterator);
+      await service.sendMessage(TEST_CONV_ID, 'Hello', '/home/user');
+      await service.abort(TEST_CONV_ID);
+      await vi.waitFor(() => expect(results).toBe(1));
+      await vi.waitFor(() => expect(mockSend).toHaveBeenCalledWith(IPC_CHANNELS.CLAUDE_DONE, TEST_CONV_ID));
+
+      await service.sendMessage(TEST_CONV_ID, 'Again', '/home/user');
+      endTurn();
+
+      await vi.waitFor(() => expect(mockSend).toHaveBeenCalledWith(IPC_CHANNELS.CLAUDE_ERROR, TEST_CONV_ID, expect.any(String)));
+    });
+
     it('should preserve session after interrupt (no --resume needed for next message)', async () => {
       let interruptResolve: (() => void) | undefined;
       let messageCount = 0;

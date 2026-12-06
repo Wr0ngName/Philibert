@@ -210,6 +210,40 @@ describe('sending a prompt into the running turn', () => {
     expect(invokes(IPC_CHANNELS.CLAUDE_SEND).map((args) => args[1])).toEqual(['build the app', 'also run the tests']);
   });
 
+  it('stays at work after Stop while Claude answers what was sent into the turn', async () => {
+    // As the bundled CLI does (stop-during-turn.cli.test.ts): the stop ends
+    // what Claude was doing, then it reads the prompt sent into the turn and
+    // answers it, and the run ends only then. Stop ended the turn on its own,
+    // and the answer came in on a discussion shown idle.
+    const wrapper = mountHost();
+    await turnRunning(wrapper);
+    await type(wrapper, 'also run the tests');
+
+    await button(wrapper, 'Stop').trigger('click');
+    await settle();
+    expect(invokes(IPC_CHANNELS.CLAUDE_ABORT)).toEqual([[CONV]]);
+
+    emitIpc(IPC_CHANNELS.CLAUDE_PROMPT_DELIVERY, CONV, 'uuid-1', 'started');
+    emitIpc(IPC_CHANNELS.CLAUDE_CHUNK, CONV, 'Running the tests too.');
+    await settle();
+
+    expect(chat.isConversationLoading(CONV)).toBe(true);
+    expect(button(wrapper, 'Stop').exists()).toBe(true);
+    expect(chat.messages.at(-1)).toMatchObject({ role: 'assistant', content: 'Running the tests too.', isStreaming: true });
+
+    emitIpc(IPC_CHANNELS.CLAUDE_DONE, CONV);
+    await settle();
+
+    expect(chat.isConversationLoading(CONV)).toBe(false);
+    expect(wrapper.findAll('button').some((b) => b.text() === 'Stop')).toBe(false);
+    expect(discussion(chat)).toEqual([
+      'user:build the app',
+      'assistant:Building now.',
+      'user:also run the tests',
+      'assistant:Running the tests too.',
+    ]);
+  });
+
   it('queues on the Queue button and on Ctrl+Enter, sending nothing into the turn', async () => {
     const wrapper = mountHost();
     await turnRunning(wrapper);

@@ -705,10 +705,12 @@ export function useClaudeChat() {
     // flag dropping cannot race the re-check into sending something.
     chatStore.holdQueuedPrompts(currentConvId);
 
+    // The turn ends with the done it sends, as every turn does, and not here:
+    // a prompt sent into it that Claude has taken carries the run on after
+    // the stop, and the conversation is still at work until that ends.
+    // Ended here as well, it showed as idle while the answer came in.
     try {
       await window.electron.claude.abort(currentConvId);
-      chatStore.setLoading(currentConvId, false);
-      chatStore.finishStreaming(currentConvId);
     } catch (err) {
       logger.error('Failed to abort', err);
     }
@@ -719,10 +721,9 @@ export function useClaudeChat() {
    */
   async function abortConversation(conversationId: string) {
     chatStore.holdQueuedPrompts(conversationId);
+    // Ended by its done, as in abort.
     try {
       await window.electron.claude.abort(conversationId);
-      chatStore.setLoading(conversationId, false);
-      chatStore.finishStreaming(conversationId);
     } catch (err) {
       logger.error('Failed to abort conversation', { conversationId, err });
     }

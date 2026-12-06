@@ -5,7 +5,6 @@
  * - Sending messages with validation
  * - Slash command detection
  * - Action approval/rejection
- * - Abort functionality
  * - Chat clearing
  * - IPC listener setup and cleanup
  * - Multi-conversation support
@@ -31,7 +30,6 @@ const mockElectron = {
     send: vi.fn(),
     approve: vi.fn(),
     reject: vi.fn(),
-    abort: vi.fn(),
     getCommands: vi.fn(),
     getActiveQueries: vi.fn(),
     onChunk: vi.fn(),
@@ -114,7 +112,6 @@ describe('useClaudeChat core logic', () => {
     mockElectron.claude.send.mockResolvedValue(undefined);
     mockElectron.claude.approve.mockResolvedValue(undefined);
     mockElectron.claude.reject.mockResolvedValue(undefined);
-    mockElectron.claude.abort.mockResolvedValue(undefined);
     mockElectron.claude.getCommands.mockResolvedValue([]);
     mockElectron.claude.getActiveQueries.mockResolvedValue({ count: 0, maxCount: 5, activeConversationIds: [] });
 
@@ -482,25 +479,6 @@ describe('useClaudeChat core logic', () => {
 
       expect(mockElectron.claude.reject).toHaveBeenCalledWith(TEST_CONV_ID, 'action_456');
       expect(chatStore.pendingActions).toHaveLength(0);
-    });
-  });
-
-  // ===========================================================================
-  // Abort
-  // ===========================================================================
-  describe('abort', () => {
-    it('should abort and stop loading', async () => {
-      const chatStore = setupChatStore();
-      chatStore.setLoading(TEST_CONV_ID, true);
-      chatStore.startAssistantMessage(TEST_CONV_ID);
-
-      // Simulate abort with conversationId
-      await mockElectron.claude.abort(TEST_CONV_ID);
-      chatStore.setLoading(TEST_CONV_ID, false);
-      chatStore.finishStreaming(TEST_CONV_ID);
-
-      expect(mockElectron.claude.abort).toHaveBeenCalledWith(TEST_CONV_ID);
-      expect(chatStore.isLoading).toBe(false);
     });
   });
 

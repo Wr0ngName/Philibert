@@ -90,8 +90,10 @@ function installBridge() {
 
 /** Host component: runs the real composable and renders the real list. */
 const Host = defineComponent({
-  setup() {
-    useClaudeChat();
+  setup(_props, { expose }) {
+    const { abort } = useClaudeChat();
+    // Stop, as the input's button calls it.
+    expose({ abort });
     return () => h(MessageList);
   },
 });
@@ -273,8 +275,12 @@ describe('turn spinner — real render path', () => {
     expect(chat.messages.filter((m) => m.isStreaming)).toEqual([]);
   });
 
-  /** Aborting must clear it as well. */
-  it('clears the spinner after an abort', async () => {
+  /**
+   * A stopped turn as well, by the done the stop brings — not by the stop
+   * itself, after which the run can go on: Claude answers a prompt sent into
+   * the turn before it ends (InputBox.send-during-turn.integration.test.ts).
+   */
+  it('clears the spinner when a stopped turn ends', async () => {
     const wrapper = mountHost();
 
     chat.addMessage({ id: 'u1', role: 'user', content: 'hi', timestamp: Date.now() });
@@ -283,10 +289,14 @@ describe('turn spinner — real render path', () => {
     chat.appendChunk(CONV, 'partial');
     await settle();
 
-    chat.setLoading(CONV, false);
-    chat.finishStreaming(CONV);
+    await (wrapper.vm as unknown as { abort: () => Promise<void> }).abort();
+    await settle();
+    expect(wrapper.find(SPINNER).exists()).toBe(true);
+
+    emitIpc(IPC_CHANNELS.CLAUDE_DONE, CONV);
     await settle();
 
     expect(wrapper.find(SPINNER).exists()).toBe(false);
+    expect(chat.messages.filter((m) => m.isStreaming)).toEqual([]);
   });
 });
