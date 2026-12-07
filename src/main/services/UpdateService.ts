@@ -15,6 +15,7 @@ import logger from '../utils/logger';
 import { compareVersions, isPrerelease, parseVersion } from '../utils/version';
 
 import type ConfigService from './ConfigService';
+import { alreadyDownloaded } from './update-cache';
 
 const GITLAB_HOST = 'https://dev.web.wr0ng.name';
 const GITLAB_PROJECT_ID = 'wrongname%2Fphilibert';
@@ -100,13 +101,10 @@ export class UpdateService {
       logger.info('Checking for updates...');
     });
 
+    // Offered to the window by the check that found it (check), once it
+    // knows whether a previous launch already downloaded it.
     autoUpdater.on('update-available', (info: ElectronUpdateInfo) => {
       logger.info('Update available', { version: info.version });
-      this.emitUpdateAvailable({
-        version: info.version,
-        releaseNotes: typeof info.releaseNotes === 'string' ? info.releaseNotes : undefined,
-        releaseDate: info.releaseDate,
-      });
     });
 
     autoUpdater.on('update-not-available', () => {
@@ -296,17 +294,29 @@ export class UpdateService {
 
       if (result.updateInfo) {
         this.offeredVersion = result.updateInfo.version;
-        return {
-          status: 'available',
-          update: {
-            version: result.updateInfo.version,
-            releaseNotes:
-              typeof result.updateInfo.releaseNotes === 'string'
-                ? result.updateInfo.releaseNotes
-                : undefined,
-            releaseDate: result.updateInfo.releaseDate,
-          },
+        const update: UpdateInfo = {
+          version: result.updateInfo.version,
+          releaseNotes:
+            typeof result.updateInfo.releaseNotes === 'string'
+              ? result.updateInfo.releaseNotes
+              : undefined,
+          releaseDate: result.updateInfo.releaseDate,
         };
+        // Downloaded by a launch closed without installing it: offered
+        // ready to install, rather than to download again. Its download
+        // reuses the file, fetching nothing, and says it is downloaded
+        // before the offer, which then shows it so. Should that download
+        // fail (logged by downloadUpdate), it is offered to download.
+        if (await this.downloadedBefore(result.updateInfo)) {
+          logger.info('Update already downloaded', { version: update.version });
+          const reused = await this.downloadUpdate().then(() => true, () => false);
+          if (reused) {
+            this.emitUpdateAvailable(update);
+            return { status: 'pending', version: update.version, downloaded: true };
+          }
+        }
+        this.emitUpdateAvailable(update);
+        return { status: 'available', update };
       }
 
       return { status: 'failed', reason: 'error', version: latestVersion, message: 'The updater found no update information' };
@@ -323,6 +333,16 @@ export class UpdateService {
       }
       logger.error('Failed to check for updates', error);
       return { status: 'failed', reason: 'error', ...(latestVersion && { version: latestVersion }), message: errorMessage };
+    }
+  }
+
+  /** Whether this update's installer is already downloaded, whole (alreadyDownloaded); not, when that cannot be told. */
+  private async downloadedBefore(update: ElectronUpdateInfo): Promise<boolean> {
+    try {
+      return await alreadyDownloaded(autoUpdater, update, logger);
+    } catch (error) {
+      logger.warn('Could not tell whether the update was downloaded before', error);
+      return false;
     }
   }
 

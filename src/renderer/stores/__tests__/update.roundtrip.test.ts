@@ -19,7 +19,12 @@
  * sanitize inside happy-dom (see utils/__tests__/markdown.sanitize.test.ts).
  */
 
+import { createHash } from 'node:crypto';
+import os from 'node:os';
+import path from 'node:path';
+
 import { flushPromises, mount } from '@vue/test-utils';
+import { DownloadedUpdateHelper } from 'electron-updater/out/DownloadedUpdateHelper';
 import { parseUpdateInfo } from 'electron-updater/out/providers/Provider';
 import { describe, it, expect, beforeEach, afterEach, vi, type Mock } from 'vitest';
 
@@ -47,9 +52,13 @@ vi.mock('electron-store', () => ({
   },
 }));
 
-/** electron-updater's autoUpdater: fetching and installing are its, and not done here. */
+/**
+ * electron-updater's autoUpdater: fetching and installing are its, and not
+ * done here. Its cache of downloaded updates is its real one
+ * (DownloadedUpdateHelper), in a folder of the test's.
+ */
 type FakeAutoUpdater = import('node:events').EventEmitter
-  & Record<'setFeedURL' | 'checkForUpdates' | 'downloadUpdate' | 'quitAndInstall', Mock>;
+  & Record<'setFeedURL' | 'checkForUpdates' | 'downloadUpdate' | 'quitAndInstall' | 'getOrCreateDownloadHelper', Mock>;
 const autoUpdater = vi.hoisted(() => ({ value: null as FakeAutoUpdater | null }));
 vi.mock('electron-updater', async () => {
   const { EventEmitter: Emitter } = await import('node:events');
@@ -58,6 +67,7 @@ vi.mock('electron-updater', async () => {
     checkForUpdates: vi.fn(),
     downloadUpdate: vi.fn(async () => []),
     quitAndInstall: vi.fn(),
+    getOrCreateDownloadHelper: vi.fn(),
   });
   autoUpdater.value = updater;
   return { autoUpdater: updater };
@@ -82,11 +92,20 @@ const RELEASE_NOTES = `# What's new in Philibert
 - <img src=x onerror="alert(1)">The release page lists what changed.
 `;
 
-/** The Windows feed as the release job writes it: its fields, then the notes. */
-function feed(version: string, notes: string | null): string {
-  return `version: ${version}\npath: Philibert-Setup-${version}.exe\nsha512: abc\nreleaseDate: 2026-11-16T10:00:00Z\n`
+/** The Windows feed as the release job writes it (scripts/update-feed.mjs), then the notes. */
+function feed(version: string, notes: string | null, sha512 = 'abc'): string {
+  const installer = `"Philibert-Setup-${version}.exe"`;
+  return `version: "${version}"\nfiles:\n  - url: ${installer}\n    sha512: "${sha512}"\n    size: 20\n`
+    + `path: ${installer}\nsha512: "${sha512}"\nreleaseDate: "2026-11-16T10:00:00Z"\n`
     + (notes === null ? '' : feedNotes(notes));
 }
+
+const RELEASES = 'https://dev.web.wr0ng.name/api/v4/projects/wrongname%2Fphilibert/releases';
+
+/** The disk itself, for electron-updater's cache: node:fs is faked here. */
+const realFs = await vi.importActual<typeof import('node:fs')>('node:fs');
+let updateCache: DownloadedUpdateHelper;
+let cacheRoot: string;
 
 let banner: ReturnType<typeof mount> | null = null;
 
@@ -106,6 +125,9 @@ beforeEach(async () => {
     // Reset, not cleared: a test's failing installer must not outlive it.
     updater[method].mockReset();
   }
+  cacheRoot = realFs.mkdtempSync(path.join(os.tmpdir(), 'philibert-update-roundtrip-'));
+  updateCache = new DownloadedUpdateHelper(cacheRoot);
+  updater.getOrCreateDownloadHelper.mockResolvedValue(updateCache);
   setupUpdateIPC(new UpdateService(() => mainWindow as never, new ConfigService()));
   setupWindowIPC();
   banner = mount(UpdateBanner, { attachTo: document.body });
@@ -115,12 +137,22 @@ afterEach(() => {
   banner?.unmount();
   banner = null;
   document.body.innerHTML = '';
+  realFs.rmSync(cacheRoot, { recursive: true, force: true });
 });
 
-/** electron-updater, having fetched and parsed the release's feed, says an update is there. */
-async function offer(version: string, notes: string | null): Promise<void> {
-  const info = parseUpdateInfo(feed(version, notes), 'latest.yml', new URL('https://example.test/latest.yml'));
-  autoUpdater.value!.emit('update-available', info);
+/**
+ * The update offered by the update check, as the app asks for it: GitLab
+ * lists the release, electron-updater reads its feed.
+ */
+async function offer(version: string, notes: string | null, sha512?: string): Promise<void> {
+  netResponses.set(RELEASES, { statusCode: 200, body: JSON.stringify([{ tag_name: `v${version}` }]) });
+  const updater = autoUpdater.value!;
+  updater.checkForUpdates.mockImplementation(async () => {
+    const updateInfo = parseUpdateInfo(feed(version, notes, sha512), 'latest.yml', new URL('https://example.test/latest.yml'));
+    updater.emit('update-available', updateInfo);
+    return { updateInfo };
+  });
+  await (window as unknown as { electron: { update: { check: () => Promise<unknown> } } }).electron.update.check();
   await flushPromises();
 }
 
@@ -213,24 +245,58 @@ describe("an update's what's new, from its feed to the dialog", () => {
   });
 });
 
+// Reported: closed without installing the update it downloaded, the app
+// offered it again at the next start, to download.
+describe('an update downloaded by a launch closed without installing it', () => {
+  const INSTALLER = 'Philibert-Setup-0.31.1.exe';
+  const CONTENT = 'the 0.31.1 installer';
+  const SHA512 = createHash('sha512').update(CONTENT).digest('base64');
+
+  /** What electron-updater left in its cache, having downloaded it. */
+  async function downloadedEarlier(): Promise<string> {
+    const file = path.join(updateCache.cacheDirForPendingUpdate, INSTALLER);
+    realFs.mkdirSync(path.dirname(file), { recursive: true });
+    realFs.writeFileSync(file, CONTENT);
+    const info = parseUpdateInfo(feed('0.31.1', null, SHA512), 'latest.yml', new URL('https://example.test/latest.yml'));
+    await updateCache.setDownloadedFile(file, null, info, { url: new URL(`https://example.test/${INSTALLER}`), info: info.files[0] }, INSTALLER, true);
+    return file;
+  }
+
+  it('is offered ready to install at the next start, from the file downloaded', async () => {
+    const file = await downloadedEarlier();
+    // electron-updater reuses the file it finds whole, and says so.
+    const updater = autoUpdater.value!;
+    updater.downloadUpdate.mockImplementation(async () => {
+      updater.emit('update-downloaded', { downloadedFile: file });
+      return [file];
+    });
+
+    await offer('0.31.1', '- A fix.', SHA512);
+
+    expect(banner!.text()).toContain('Update v0.31.1 ready to install');
+    expect(banner!.findAll('button').map((b) => b.text())).not.toContain('Download');
+    banner!.findAll('button').find((b) => b.text() === 'Install update')!.element.click();
+    await flushPromises();
+    expect(autoUpdater.value!.quitAndInstall).toHaveBeenCalledOnce();
+  });
+
+  it('is offered to download when the file there is not its own', async () => {
+    await downloadedEarlier();
+
+    await offer('0.31.2', '- Another fix.');
+
+    expect(banner!.text()).toContain('Update available: v0.31.2');
+    expect(autoUpdater.value!.downloadUpdate).not.toHaveBeenCalled();
+  });
+});
+
 describe('installing the downloaded update', () => {
   const DEB = '/home/u/.cache/Philibert/pending/philibert_0.31.1_amd64.deb';
-  const RELEASES = 'https://dev.web.wr0ng.name/api/v4/projects/wrongname%2Fphilibert/releases';
 
-  /**
-   * v0.31.1 offered by the update check, as the app asks for it: GitLab lists
-   * the release, electron-updater reads its feed, and it is downloaded.
-   */
+  /** v0.31.1 offered by the update check, as the app asks for it, and downloaded. */
   async function downloaded(): Promise<void> {
-    netResponses.set(RELEASES, { statusCode: 200, body: JSON.stringify([{ tag_name: 'v0.31.1' }, { tag_name: 'v0.31.0' }]) });
-    const updater = autoUpdater.value!;
-    updater.checkForUpdates.mockImplementation(async () => {
-      const updateInfo = parseUpdateInfo(feed('0.31.1', null), 'latest-linux.yml', new URL('https://example.test/latest-linux.yml'));
-      updater.emit('update-available', updateInfo);
-      return { updateInfo };
-    });
-    await (window as unknown as { electron: { update: { check: () => Promise<unknown> } } }).electron.update.check();
-    updater.emit('update-downloaded', { downloadedFile: DEB });
+    await offer('0.31.1', null);
+    autoUpdater.value!.emit('update-downloaded', { downloadedFile: DEB });
     await flushPromises();
   }
 

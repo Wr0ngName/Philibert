@@ -649,23 +649,27 @@ publish:packages:
         node:${NODE_VERSION} \
         node scripts/release-notes.mjs feed "${CI_COMMIT_TAG}" > release-notes.yml
 
-      # Generate latest.yml for electron-updater auto-updates
+      # electron-updater's feeds (scripts/update-feed.mjs), each followed by
+      # what's new: latest.yml for Windows, the offline installer...
+      update_feed() {
+        docker run --rm \
+          --user "$(id -u):$(id -g)" \
+          -v "$CI_PROJECT_DIR:/app:ro" \
+          -w /app \
+          node:${NODE_VERSION} \
+          node scripts/update-feed.mjs "$@"
+      }
       echo "Creating latest.yml..."
-      WIN_EXE=$(ls out/make/nsis/*.exe 2>/dev/null | head -1)
-      WIN_FILENAME=$(basename "$WIN_EXE" | tr ' ' '-')
-      WIN_SHA512=$(sha512sum "$WIN_EXE" 2>/dev/null | cut -d' ' -f1 || echo "")
-      RELEASE_DATE=$(date -u +"%Y-%m-%dT%H:%M:%SZ")
-      printf 'version: %s\npath: %s\nsha512: %s\nreleaseDate: %s\n' \
-        "${VERSION}" "${WIN_FILENAME}" "${WIN_SHA512}" "${RELEASE_DATE}" > latest.yml
+      update_feed "${VERSION}" "$(ls out/make/nsis/*.exe | head -1)" > latest.yml
       cat release-notes.yml >> latest.yml
       curl --fail --header "JOB-TOKEN: ${CI_JOB_TOKEN}" \
            --upload-file latest.yml \
            "${PACKAGE_REGISTRY_URL}/releases/${VERSION}/latest.yml"
       cp latest.yml release-info/latest.yml
 
-      # And latest-linux.yml, the feed the updater reads on Linux.
+      # ...and latest-linux.yml, the feed the updater reads on Linux.
       echo "Creating latest-linux.yml..."
-      scripts/write-linux-update-feed.sh "${VERSION}" \
+      update_feed "${VERSION}" \
         "$(ls out/make/deb/x64/*.deb | head -1)" \
         "$(ls out/make/rpm/x64/*.rpm | head -1)" > latest-linux.yml
       cat release-notes.yml >> latest-linux.yml

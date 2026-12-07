@@ -9,9 +9,14 @@
  * mocked; the logger is the real one, watched.
  */
 
+import { createHash } from 'node:crypto';
 import { EventEmitter } from 'node:events';
+import fs from 'node:fs';
+import os from 'node:os';
+import path from 'node:path';
 
 import log from 'electron-log';
+import { DownloadedUpdateHelper } from 'electron-updater/out/DownloadedUpdateHelper';
 import { afterEach, describe, it, expect, vi, beforeEach } from 'vitest';
 
 const { mockApp, mockNet, mockAutoUpdater } = vi.hoisted(() => {
@@ -32,6 +37,8 @@ const { mockApp, mockNet, mockAutoUpdater } = vi.hoisted(() => {
     checkForUpdates: vi.fn(),
     downloadUpdate: vi.fn(),
     quitAndInstall: vi.fn(),
+    /** Private in electron-updater: its cache of downloaded updates (update-cache.ts). */
+    getOrCreateDownloadHelper: vi.fn(),
     requestHeaders: undefined as unknown,
     autoDownload: true,
     // electron-updater's default (AppUpdater).
@@ -85,14 +92,22 @@ function service(): UpdateService {
   return new UpdateService(() => null, config);
 }
 
+/** electron-updater's cache of downloaded updates, real, in a folder of the test's: empty unless a test downloads into it. */
+let updateCache: DownloadedUpdateHelper;
+let cacheRoot: string;
+
 beforeEach(() => {
   vi.clearAllMocks();
   mockAutoUpdater.reset();
   releasesAre(['v0.25.11-rc.1', 'v0.25.11-rc.2']);
+  cacheRoot = fs.mkdtempSync(path.join(os.tmpdir(), 'philibert-update-service-'));
+  updateCache = new DownloadedUpdateHelper(cacheRoot);
+  mockAutoUpdater.getOrCreateDownloadHelper.mockResolvedValue(updateCache);
 });
 
 afterEach(() => {
   vi.restoreAllMocks();
+  fs.rmSync(cacheRoot, { recursive: true, force: true });
 });
 
 describe('the updater', () => {
@@ -357,6 +372,112 @@ describe('checking once an update is downloading or downloaded', () => {
   });
 });
 
+// Reported: closed without installing the update downloaded, the app
+// offered it again to download at the next start, as if it never was.
+describe('checking for an update an earlier launch downloaded', () => {
+  const INSTALLER = 'Philibert-Setup-0.25.11-rc.2.exe';
+  const sha512 = (content: string) => createHash('sha512').update(content).digest('base64');
+  /** The release 0.25.11-rc.2, as electron-updater read its feed. */
+  const release = (content: string) => ({
+    version: '0.25.11-rc.2',
+    files: [{ url: INSTALLER, sha512: sha512(content) }],
+    path: INSTALLER,
+    sha512: sha512(content),
+    releaseDate: '2026-12-07T00:00:00Z',
+  });
+  const RELEASE = release('installer');
+
+  /** What the window was sent, in order. */
+  function windowWatched(): { updates: UpdateService; sent: string[] } {
+    const sent: string[] = [];
+    const window = { isDestroyed: () => false, webContents: { send: (channel: string) => sent.push(channel) } };
+    const config = { getUpdateChannel: async () => 'rc' } as unknown as ConfigService;
+    return { updates: new UpdateService(() => window as never, config), sent };
+  }
+
+  /** The installer, downloaded by a launch that then closed: what electron-updater leaves in its cache. */
+  async function downloadedEarlier(content: string): Promise<string> {
+    const file = path.join(updateCache.cacheDirForPendingUpdate, INSTALLER);
+    fs.mkdirSync(path.dirname(file), { recursive: true });
+    fs.writeFileSync(file, content);
+    const update = release(content);
+    await updateCache.setDownloadedFile(file, null, update as never, { url: new URL(`https://example.test/${INSTALLER}`), info: update.files[0] }, INSTALLER, true);
+    return file;
+  }
+
+  beforeEach(() => {
+    mockAutoUpdater.checkForUpdates.mockResolvedValue({ updateInfo: RELEASE });
+  });
+
+  it('offers it ready to install: downloaded again from the file there, then offered', async () => {
+    const file = await downloadedEarlier('installer');
+    // electron-updater, finding the file whole, says it is downloaded and fetches nothing.
+    mockAutoUpdater.downloadUpdate.mockImplementation(async () => {
+      mockAutoUpdater.emit('update-downloaded', { version: '0.25.11-rc.2', downloadedFile: file });
+      return [file];
+    });
+    const { updates, sent } = windowWatched();
+
+    expect(await updates.checkForUpdates()).toEqual({ status: 'pending', version: '0.25.11-rc.2', downloaded: true });
+    expect(mockAutoUpdater.downloadUpdate).toHaveBeenCalledOnce();
+    // Downloaded first: the banner then shows the offer ready to install, never to download.
+    expect(sent).toEqual(['update:downloaded', 'update:available']);
+  });
+
+  it('offers it to download when none was', async () => {
+    const { updates, sent } = windowWatched();
+
+    expect(await updates.checkForUpdates()).toEqual({ status: 'available', update: { version: '0.25.11-rc.2', releaseDate: RELEASE.releaseDate } });
+    expect(mockAutoUpdater.downloadUpdate).not.toHaveBeenCalled();
+    expect(sent).toEqual(['update:available']);
+  });
+
+  it('offers a newer release to download, the one downloaded being older', async () => {
+    await downloadedEarlier('older installer');
+    const { updates, sent } = windowWatched();
+
+    expect(await updates.checkForUpdates()).toMatchObject({ status: 'available' });
+    expect(mockAutoUpdater.downloadUpdate).not.toHaveBeenCalled();
+    expect(sent).toEqual(['update:available']);
+  });
+
+  it('offers it to download when the file there is damaged', async () => {
+    const file = await downloadedEarlier('installer');
+    fs.writeFileSync(file, 'install');
+    const warn = watchLog('warn');
+    const { updates, sent } = windowWatched();
+
+    expect(await updates.checkForUpdates()).toMatchObject({ status: 'available' });
+    // electron-updater's, which then empties its cache.
+    expect(warn).toHaveBeenCalledExactlyOnceWith(expect.stringMatching(/^Sha512 checksum doesn't match the latest available update/));
+    expect(mockAutoUpdater.downloadUpdate).not.toHaveBeenCalled();
+    expect(sent).toEqual(['update:available']);
+  });
+
+  it('offers it to download when reusing the file failed', async () => {
+    await downloadedEarlier('installer');
+    const failure = new Error('EACCES: permission denied');
+    mockAutoUpdater.downloadUpdate.mockRejectedValue(failure);
+    const error = watchLog('error');
+    const { updates, sent } = windowWatched();
+
+    expect(await updates.checkForUpdates()).toMatchObject({ status: 'available' });
+    expect(error).toHaveBeenCalledExactlyOnceWith('Failed to download update', failure);
+    expect(sent).toEqual(['update:available']);
+  });
+
+  it('offers it to download when the cache cannot be read, and says why', async () => {
+    const failure = new TypeError('getOrCreateDownloadHelper is not a function');
+    mockAutoUpdater.getOrCreateDownloadHelper.mockRejectedValue(failure);
+    const warn = watchLog('warn');
+    const { updates, sent } = windowWatched();
+
+    expect(await updates.checkForUpdates()).toMatchObject({ status: 'available' });
+    expect(warn).toHaveBeenCalledExactlyOnceWith('Could not tell whether the update was downloaded before', failure);
+    expect(sent).toEqual(['update:available']);
+  });
+});
+
 describe('checking by itself while the app runs', () => {
   beforeEach(() => {
     vi.useFakeTimers();
@@ -367,18 +488,35 @@ describe('checking by itself while the app runs', () => {
     vi.useRealTimers();
   });
 
-  it('checks shortly after starting, then every day', async () => {
+  /** The service, its checks watched: see `later`. */
+  function watched(): UpdateService {
     const updates = service();
+    vi.spyOn(updates, 'checkForUpdates');
+    return updates;
+  }
+
+  /**
+   * This much time on, and the checks it brought finished: each reads the
+   * update cache on disk (update-cache.ts), which fake time does not wait
+   * for, and a check still under way would be joined by the next.
+   */
+  async function later(updates: UpdateService, ms: number): Promise<void> {
+    await vi.advanceTimersByTimeAsync(ms);
+    await Promise.all(vi.mocked(updates.checkForUpdates).mock.results.map((result) => result.value));
+  }
+
+  it('checks shortly after starting, then every day', async () => {
+    const updates = watched();
     updates.startPeriodicChecks();
 
-    await vi.advanceTimersByTimeAsync(FIRST_UPDATE_CHECK_DELAY_MS - 1);
+    await later(updates, FIRST_UPDATE_CHECK_DELAY_MS - 1);
     expect(mockNet.request).not.toHaveBeenCalled();
-    await vi.advanceTimersByTimeAsync(1);
+    await later(updates, 1);
     expect(mockNet.request).toHaveBeenCalledTimes(1);
 
-    await vi.advanceTimersByTimeAsync(UPDATE_CHECK_INTERVAL_MS);
+    await later(updates, UPDATE_CHECK_INTERVAL_MS);
     expect(mockNet.request).toHaveBeenCalledTimes(2);
-    await vi.advanceTimersByTimeAsync(UPDATE_CHECK_INTERVAL_MS);
+    await later(updates, UPDATE_CHECK_INTERVAL_MS);
     expect(mockNet.request).toHaveBeenCalledTimes(3);
     updates.stopPeriodicChecks();
   });
@@ -388,12 +526,12 @@ describe('checking by itself while the app runs', () => {
   });
 
   it('skips a day while an update is downloaded, waiting to be installed', async () => {
-    const updates = service();
+    const updates = watched();
     updates.startPeriodicChecks();
-    await vi.advanceTimersByTimeAsync(FIRST_UPDATE_CHECK_DELAY_MS);
+    await later(updates, FIRST_UPDATE_CHECK_DELAY_MS);
     mockAutoUpdater.emit('update-downloaded', { version: '0.25.11-rc.2', downloadedFile: '/tmp/philibert.deb' });
 
-    await vi.advanceTimersByTimeAsync(UPDATE_CHECK_INTERVAL_MS);
+    await later(updates, UPDATE_CHECK_INTERVAL_MS);
 
     expect(mockNet.request).toHaveBeenCalledTimes(1);
     expect(mockAutoUpdater.checkForUpdates).toHaveBeenCalledTimes(1);
@@ -411,11 +549,12 @@ describe('checking by itself while the app runs', () => {
   });
 
   it('started again, keeps one schedule, not two', async () => {
-    const updates = service();
+    const updates = watched();
     updates.startPeriodicChecks();
     updates.startPeriodicChecks();
 
-    await vi.advanceTimersByTimeAsync(FIRST_UPDATE_CHECK_DELAY_MS + UPDATE_CHECK_INTERVAL_MS);
+    await later(updates, FIRST_UPDATE_CHECK_DELAY_MS);
+    await later(updates, UPDATE_CHECK_INTERVAL_MS);
 
     expect(mockNet.request).toHaveBeenCalledTimes(2);
     updates.stopPeriodicChecks();

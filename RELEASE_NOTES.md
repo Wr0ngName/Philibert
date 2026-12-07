@@ -22,3 +22,4 @@ a line break inside a bullet as one.
 - **Fixed:** Stop no longer shows an error message, nor an error notification.
 - **Fixed:** closing Philibert no longer installs a downloaded update in the background; the banner's button does.
 - **Changed:** the update banner's "Restart Now" button is now "Install update".
+- **Fixed:** an update downloaded but not installed is offered ready to install at the next start, not downloaded again.
