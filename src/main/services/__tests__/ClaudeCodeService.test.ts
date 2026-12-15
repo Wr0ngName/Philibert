@@ -150,6 +150,7 @@ import { useInstalledSandboxTools } from '../../../test-setup/sandbox-tools';
 import { createMockBrowserWindow } from '../../__tests__/setup';
 import ClaudeCodeService, { RESUME_FAILED_NOTICE } from '../ClaudeCodeService';
 import ConfigService from '../ConfigService';
+import { DENIED_MESSAGE } from '../claude/PermissionManager';
 import agentSentMessageFixture from '../claude/__tests__/fixtures/agent-sent-message.jsonl?raw';
 import { cliTempRoot } from '../claude/task-output';
 
@@ -1612,12 +1613,26 @@ describe('ClaudeCodeService', () => {
         conversationId: TEST_CONV_ID,
         actionId: toolAction.id,
         approved: false,
-        denyMessage: 'Too dangerous',
       });
 
-      const result = await permissionPromise as { behavior: string; message: string };
-      expect(result.behavior).toBe('deny');
-      expect(result.message).toBe('Too dangerous');
+      // Denied is the call refused, and the turn goes on: no interrupt.
+      const result = await permissionPromise as { behavior: string; message: string; interrupt: boolean };
+      expect(result).toEqual({ behavior: 'deny', message: DENIED_MESSAGE, interrupt: false });
+    });
+
+    it('tells Claude the reason the user gave for denying, and lets the turn go on', async () => {
+      const toolAction = mockSend.mock.calls.find(
+        (call) => call[0] === IPC_CHANNELS.CLAUDE_TOOL_USE
+      )?.[2];
+
+      await service.rejectAction(TEST_CONV_ID, toolAction.id, '  Use the staging folder instead  ');
+
+      const result = await permissionPromise as { behavior: string; message: string; interrupt: boolean };
+      expect(result).toEqual({
+        behavior: 'deny',
+        message: `${DENIED_MESSAGE} To tell you how to proceed, the user said:\nUse the staging folder instead`,
+        interrupt: false,
+      });
     });
 
     it('should include updated input when provided', async () => {

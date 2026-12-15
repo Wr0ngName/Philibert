@@ -629,8 +629,10 @@ export class ChannelService {
       status: 'pending' as const,
       timestamp: Date.now(),
       // Claude Code's terminal takes allow or deny only (handlePermissionResponse):
-      // the card offers nothing it would not do.
+      // the card offers nothing it would not do — no other way to allow, no
+      // reason to deny with.
       onceOnly: true,
+      verdictOnly: true,
     };
 
     switch (toolName) {

@@ -2168,6 +2168,12 @@ export const useChatStore = defineStore('chat', () => {
     }
   }
 
+  /** Keep on a denied call's row the reason the user gave Claude. */
+  function noteDenyReason(conversationId: string, actionId: string, reason: string): void {
+    const msg = messageSink(conversationId)?.find((m) => m.toolUse?.actionId === actionId);
+    if (msg?.toolUse) msg.toolUse = { ...msg.toolUse, denyReason: reason };
+  }
+
   function removePendingAction(conversationId: string, actionId: string): void {
     const state = conversationStates.value.get(conversationId);
     if (!state) return;
@@ -3260,6 +3266,7 @@ export const useChatStore = defineStore('chat', () => {
     addToolUseMessage,
     addAutoToolUseMessage,
     enrichToolUseFromPermission,
+    noteDenyReason,
     updateToolUseResult,
     updateToolUseStatus,
 

@@ -171,6 +171,19 @@ describe('a call denied after an earlier call of the same tool ran unasked', () 
     expect(useChatStore().messages.filter((m) => m.toolUse)).toHaveLength(2);
   });
 
+  it("sends the user's reason to the main process, and keeps it on the call's row", async () => {
+    const { ipcRenderer } = await import('electron');
+    emitIpc(IPC_CHANNELS.CLAUDE_TOOL_CAPTURE, CONV, capture('toolu_touch', 'touch denied-file'));
+    emitIpc(IPC_CHANNELS.CLAUDE_TOOL_USE, CONV, bashAsk('act-touch', 'toolu_touch', 'touch denied-file'));
+    await nextTick();
+
+    await chatApi!.rejectAction('act-touch', '  use the staging folder ');
+
+    expect(ipcRenderer.invoke).toHaveBeenCalledWith(IPC_CHANNELS.CLAUDE_REJECT, CONV, 'act-touch', 'use the staging folder');
+    const row = useChatStore().messages.find((m) => m.toolUse?.toolUseBlockId === 'toolu_touch');
+    expect(row?.toolUse).toMatchObject({ status: 'rejected', denyReason: 'use the staging folder' });
+  });
+
   it('gives an ask that arrives before its call is captured one row, not two', async () => {
     emitIpc(IPC_CHANNELS.CLAUDE_TOOL_USE, CONV, bashAsk('act-early', 'toolu_early', 'touch x'));
     emitIpc(IPC_CHANNELS.CLAUDE_TOOL_CAPTURE, CONV, capture('toolu_early', 'touch x'));

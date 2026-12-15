@@ -1,7 +1,7 @@
 <script setup lang="ts">
 /**
  * An approval card: what Claude wants to do, and its answers — Allow (this
- * once), Deny, and the other ways to allow, in a menu from Allow's arrow:
+ * once), Deny with an optional reason told to Claude, and the other ways to allow, in a menu from Allow's arrow:
  * each a sentence saying exactly what it allows and how far (PermissionScopeOption.label, written in the main
  * process from what the option grants). A broad option asks to be confirmed
  * where it reaches discussions not sandboxed, saying what is at risk.
@@ -35,8 +35,22 @@ const props = defineProps<Props>();
 
 const emit = defineEmits<{
   (e: 'approve', actionId: string, alwaysAllow?: boolean, chosenScope?: PermissionScope, chosenVariant?: PermissionOptionVariant): void;
-  (e: 'reject', actionId: string): void;
+  (e: 'reject', actionId: string, reason?: string): void;
 }>();
+
+/**
+ * Why the user denies, typed beside Deny: Claude is told it with the
+ * refusal, and goes on from it. Not offered on an ask answered by allow or
+ * deny alone (PendingAction.verdictOnly), which would drop it.
+ */
+const reason = ref('');
+const reasonRef = ref<HTMLInputElement | null>(null);
+
+function deny() {
+  const said = props.action.verdictOnly ? '' : reason.value.trim();
+  if (said) emit('reject', props.action.id, said);
+  else emit('reject', props.action.id);
+}
 
 const conversations = useConversationsStore();
 const settings = useSettingsStore();
@@ -168,7 +182,11 @@ async function choose(option: PermissionScopeOption): Promise<void> {
   emit('approve', props.action.id, true, option.scope, option.variant);
 }
 
-/** Enter allows once, Escape denies — while the card has the focus. */
+/**
+ * Enter allows once, Escape denies — while the card has the focus. In the
+ * reason field, Enter denies with the reason: what is being typed there is
+ * a refusal, never an Allow.
+ */
 function handleKeydown(event: KeyboardEvent) {
   if (!cardRef.value?.contains(document.activeElement) && document.activeElement !== cardRef.value) return;
   // The options menu or the confirming dialog has the keys while open (the
@@ -178,10 +196,11 @@ function handleKeydown(event: KeyboardEvent) {
   if (document.activeElement instanceof HTMLButtonElement) return;
   if (event.key === 'Enter' && !event.shiftKey) {
     event.preventDefault();
-    allowOnce();
+    if (document.activeElement === reasonRef.value) deny();
+    else allowOnce();
   } else if (event.key === 'Escape') {
     event.preventDefault();
-    emit('reject', props.action.id);
+    deny();
   }
 }
 
@@ -542,11 +561,21 @@ const showInputDescription = computed((): boolean => {
       v-if="!timedOut"
       class="flex gap-2 justify-end items-center flex-wrap"
     >
+      <input
+        v-if="!action.verdictOnly"
+        ref="reasonRef"
+        v-model="reason"
+        type="text"
+        class="input-base flex-1 min-w-40 text-xs py-1!"
+        placeholder="Reason to deny (optional)"
+        aria-label="Reason to deny, told to Claude"
+        data-testid="action-deny-reason"
+      >
       <Button
         variant="secondary"
         size="sm"
         data-testid="action-deny"
-        @click="emit('reject', action.id)"
+        @click="deny"
       >
         Deny
       </Button>

@@ -283,8 +283,8 @@ function handleApprove(actionId: string, alwaysAllow?: boolean, chosenScope?: Pe
   approveAction(actionId, alwaysAllow, chosenScope, chosenVariant);
 }
 
-function handleReject(actionId: string) {
-  rejectAction(actionId);
+function handleReject(actionId: string, reason?: string) {
+  rejectAction(actionId, reason);
 }
 
 function isQuestionAction(action: PendingAction): action is AskUserQuestionAction {

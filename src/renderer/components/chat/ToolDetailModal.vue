@@ -229,6 +229,13 @@ const output = computed((): ToolCallOutput | null => {
               <span :class="statusDisplay.colorClass">{{ statusDisplay.label }}</span>
               <span v-if="duration">Duration: {{ duration }}</span>
             </div>
+            <p
+              v-if="toolUse.status === 'rejected' && toolUse.denyReason"
+              class="text-xs text-surface-700 dark:text-surface-300 mt-1 whitespace-pre-wrap"
+              data-testid="tool-deny-reason"
+            >
+              <span class="text-surface-500 dark:text-surface-400">Your reason:</span> {{ toolUse.denyReason }}
+            </p>
             <StartedBy
               class="mt-1"
               :origin="origin"

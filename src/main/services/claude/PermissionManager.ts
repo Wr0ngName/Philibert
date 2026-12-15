@@ -146,6 +146,19 @@ interface PendingQuestion {
 }
 
 /**
+ * What Claude is told of a call the user denied, as its result: Claude Code's
+ * own words for a rejected call (CLI 2.1.332), with the user's reason after
+ * them when one was given. Without one, Claude Code goes on to "STOP what you
+ * are doing and wait": not said here, as the turn does not stop.
+ */
+export const DENIED_MESSAGE = "The user doesn't want to proceed with this tool use. The tool use was rejected (eg. if it was a file edit, the new_string was NOT written to the file).";
+
+export function deniedMessage(reason?: string): string {
+  const said = reason?.trim();
+  return said ? `${DENIED_MESSAGE} To tell you how to proceed, the user said:\n${said}` : DENIED_MESSAGE;
+}
+
+/**
  * Callback for emitting tool use events to the renderer
  */
 type ToolUseEmitter = (action: PendingAction) => void;
@@ -1057,13 +1070,17 @@ export class PermissionManager {
       logger.info('Action rejected by user', {
         actionId: response.actionId,
         toolName: pending.toolName,
-        message: response.denyMessage,
+        reason: response.denyMessage,
       });
 
+      // Denied is this call refused, and nothing more: Claude is told and
+      // goes on. Interrupting stopped the whole turn — Claude quit what it
+      // was doing, and the turn ended on an error_during_execution result
+      // the window showed as an error.
       pending.resolve({
         behavior: 'deny',
-        message: response.denyMessage || 'User rejected this action',
-        interrupt: !response.denyMessage, // Interrupt if no guidance provided
+        message: deniedMessage(response.denyMessage),
+        interrupt: false,
       });
     }
   }

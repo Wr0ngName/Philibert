@@ -633,9 +633,10 @@ export function useClaudeChat() {
   }
 
   /**
-   * Reject a pending action
+   * Deny a pending action: the call is refused and Claude goes on, told of
+   * the user's reason when they gave one (PermissionManager's deniedMessage).
    */
-  async function rejectAction(actionId: string) {
+  async function rejectAction(actionId: string, reason?: string) {
     const currentConvId = conversationsStore.currentConversationId;
     if (!currentConvId) {
       logger.error('Cannot reject action: no active conversation');
@@ -645,7 +646,9 @@ export function useClaudeChat() {
     try {
       chatStore.updateActionStatus(currentConvId, actionId, 'rejected');
       chatStore.updateToolUseStatus(currentConvId, actionId, 'rejected');
-      await window.electron.claude.reject(currentConvId, actionId);
+      const said = reason?.trim();
+      if (said) chatStore.noteDenyReason(currentConvId, actionId, said);
+      await window.electron.claude.reject(currentConvId, actionId, said);
       chatStore.removePendingAction(currentConvId, actionId);
     } catch (err) {
       logger.error('Failed to reject action', err);

@@ -141,6 +141,8 @@ export interface ToolUseInfo {
    * on calls saved before this was recorded.
    */
   completedAt?: number;
+  /** On a call the user denied: the reason they gave Claude, if any. */
+  denyReason?: string;
 }
 
 /** Data emitted for every tool_use block in assistant messages */
@@ -720,6 +722,12 @@ interface BaseAction {
    */
   toolUseBlockId?: string;
   /**
+   * Answered by allow or deny alone: no reason can go with a deny, so the
+   * card offers none (channel mode: Claude Code's permission verdict carries
+   * only the behavior).
+   */
+  verdictOnly?: boolean;
+  /**
    * The CLI asked that this be allowed once at most, with no "don't ask
    * again" choice: the rule it would write grants more than this action
    * (the SDK's `suppressAlwaysAllowRule`).
@@ -835,7 +843,10 @@ export interface ActionResponse {
   chosenScope?: PermissionScope;
   /** Which of that scope's options, when it has two. */
   chosenVariant?: PermissionOptionVariant;
-  /** Optional message explaining why the action was denied */
+  /**
+   * On a deny: the user's reason, typed beside the Deny button — what Claude
+   * is told to do instead. See PermissionManager's deniedMessage.
+   */
   denyMessage?: string;
 }
 

@@ -251,6 +251,18 @@ describe('Channel mode permissions: MCP primary, PTY fallback', () => {
     expect(toolUseCalls()[0][2]).toMatchObject({ toolName: 'Bash' });
   });
 
+  it('marks an MCP ask verdict-only: no reason can go with its deny', async () => {
+    await triggerMcp('Bash');
+    expect(toolUseCalls()[0][2]).toMatchObject({ toolName: 'Bash', verdictOnly: true });
+  });
+
+  it('marks a PTY fallback ask verdict-only too', async () => {
+    triggerPty('Read');
+    (service as any).mcpSignals.get('Read').resolve(false);
+    await flushMicrotasks();
+    expect(toolUseCalls()[0][2]).toMatchObject({ toolName: 'Read', verdictOnly: true });
+  });
+
   it('PTY fallback works for any tool', async () => {
     triggerPty('Read');
     (service as any).mcpSignals.get('Read').resolve(false);

@@ -57,6 +57,25 @@ async function mountModal(info: ToolUseInfo, calledAt?: number) {
   return wrapper;
 }
 
+describe('ToolDetailModal on a denied call', () => {
+  it('shows the reason the user gave Claude', async () => {
+    const wrapper = await mountModal(toolUse({
+      toolName: 'Bash', input: { command: 'touch x' }, outputFile: undefined,
+      status: 'rejected', denyReason: 'use the staging folder',
+    }));
+
+    expect(wrapper.get('[data-testid="tool-deny-reason"]').text()).toBe('Your reason: use the staging folder');
+  });
+
+  it('shows no reason where none was given', async () => {
+    const wrapper = await mountModal(toolUse({
+      toolName: 'Bash', input: { command: 'touch x' }, outputFile: undefined, status: 'rejected',
+    }));
+
+    expect(wrapper.find('[data-testid="tool-deny-reason"]').exists()).toBe(false);
+  });
+});
+
 describe('ToolDetailModal duration', () => {
   const CALLED = 1_700_000_000_000;
 
