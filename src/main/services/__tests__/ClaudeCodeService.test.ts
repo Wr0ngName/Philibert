@@ -1844,8 +1844,22 @@ describe('ClaudeCodeService', () => {
       expect(result.behavior).toBe('deny');
       expect(result.interrupt).toBe(true);
 
+      // The window is told, for the ask's card to go: left up, its Allow answered nothing.
+      const asked = mockSend.mock.calls.find((call) => call[0] === IPC_CHANNELS.CLAUDE_TOOL_USE)?.[2] as { id: string };
+      const withdrawn = mockSend.mock.calls.filter((call) => call[0] === IPC_CHANNELS.CLAUDE_ASKS_WITHDRAWN);
+      expect(withdrawn).toEqual([[IPC_CHANNELS.CLAUDE_ASKS_WITHDRAWN, TEST_CONV_ID, [asked.id]]]);
+
       // Clean up
       await messagePromise;
+    });
+
+    it('tells the window of no withdrawn ask when none was open', async () => {
+      const messagePromise = service.sendMessage(TEST_CONV_ID, 'Hi', '/home/user');
+      await new Promise((resolve) => setImmediate(resolve));
+      await service.abort(TEST_CONV_ID);
+      await messagePromise;
+
+      expect(mockSend.mock.calls.filter((call) => call[0] === IPC_CHANNELS.CLAUDE_ASKS_WITHDRAWN)).toEqual([]);
     });
 
     it('should not throw when no active query', async () => {

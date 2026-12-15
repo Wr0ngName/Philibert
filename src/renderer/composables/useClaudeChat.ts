@@ -69,6 +69,7 @@ let cleanupPermissionMode: (() => void) | null = null;
 let cleanupSessionSchedules: (() => void) | null = null;
 let cleanupToolAllowed: (() => void) | null = null;
 let cleanupActionExpired: (() => void) | null = null;
+let cleanupAsksWithdrawn: (() => void) | null = null;
 let cleanupPermissionsPending: (() => void) | null = null;
 let cleanupSystemNote: (() => void) | null = null;
 let cleanupToolCapture: (() => void) | null = null;
@@ -1147,6 +1148,16 @@ export function useClaudeChat() {
       setTimeout(() => chatStore.removePendingAction(conversationId, actionId), TIMED_OUT_CARD_MS);
     });
 
+    // Asks withdrawn with their turn (Stop) or session: their cards go at
+    // once, and their calls never ran — not allowed, not done.
+    cleanupAsksWithdrawn = window.electron.claude.onAsksWithdrawn((conversationId, actionIds) => {
+      logger.info('Asks withdrawn', { conversationId, actionIds });
+      for (const actionId of actionIds) {
+        chatStore.updateToolUseStatus(conversationId, actionId, 'expired');
+        chatStore.removePendingAction(conversationId, actionId);
+      }
+    });
+
     // Handle system notes (compaction, status changes) — rendered as separators
     cleanupSystemNote = window.electron.claude.onSystemNote((conversationId, note) => {
       logger.info('System note received', { conversationId, note });
@@ -1292,6 +1303,10 @@ export function useClaudeChat() {
     if (cleanupActionExpired) {
       cleanupActionExpired();
       cleanupActionExpired = null;
+    }
+    if (cleanupAsksWithdrawn) {
+      cleanupAsksWithdrawn();
+      cleanupAsksWithdrawn = null;
     }
     if (cleanupPermissionsPending) {
       cleanupPermissionsPending();

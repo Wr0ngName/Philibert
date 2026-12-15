@@ -51,6 +51,7 @@ import { IPC_CHANNELS } from '../../../../shared/types';
 import { TIMED_OUT_CARD_MS, useClaudeChat } from '../../../composables/useClaudeChat';
 import { useChatStore } from '../../../stores/chat';
 import { useConversationsStore } from '../../../stores/conversations';
+import { useSettingsStore } from '../../../stores/settings';
 import ToolUseMessage from '../ToolUseMessage.vue';
 
 import '../../../../preload/preload';
@@ -119,6 +120,33 @@ describe('a network ask no command waits on any more', () => {
     } finally {
       vi.useRealTimers();
     }
+  });
+});
+
+describe('asks withdrawn with their turn (Stop) or session', () => {
+  it('has their cards go at once, and their calls read Not allowed, never Done', async () => {
+    // The turn's end saves the discussion, into its folder.
+    useSettingsStore().config.workingDirectory = '/tmp/project';
+    const chat = useChatStore();
+    emitIpc(IPC_CHANNELS.CLAUDE_TOOL_CAPTURE, CONV, { toolUseBlockId: 'toolu_stopped', toolName: 'Bash', description: 'Run touch x', input: { command: 'touch x' } });
+    emitIpc(IPC_CHANNELS.CLAUDE_TOOL_USE, CONV, {
+      id: 'act-stopped', toolUseBlockId: 'toolu_stopped', type: 'bash-command', toolName: 'Bash', description: 'Run command: touch x',
+      input: { command: 'touch x' }, status: 'pending', timestamp: 0, details: { command: 'touch x', workingDirectory: '' },
+    });
+    emitIpc(IPC_CHANNELS.CLAUDE_TOOL_USE, CONV, ask('act-other', 'pypi.org'));
+    await nextTick();
+
+    emitIpc(IPC_CHANNELS.CLAUDE_ASKS_WITHDRAWN, CONV, ['act-stopped']);
+    // The stop's own result, then the turn's end, as they follow.
+    emitIpc(IPC_CHANNELS.CLAUDE_TOOL_RESULT, CONV, { toolUseBlockId: 'toolu_stopped', outputFile: '/out/stopped' });
+    emitIpc(IPC_CHANNELS.CLAUDE_DONE, CONV);
+    await nextTick();
+
+    expect(chat.pendingActions.map((a) => a.id)).toEqual(['act-other']);
+    const row = chat.messages.find((m) => m.toolUse?.toolUseBlockId === 'toolu_stopped')!;
+    const shown = mount(ToolUseMessage, { props: { toolUse: row.toolUse!, timestamp: row.timestamp } }).text();
+    expect(shown).toContain('Not allowed');
+    expect(shown).not.toContain('Done');
   });
 });
 

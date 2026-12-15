@@ -1791,6 +1791,22 @@ describe('PermissionManager', () => {
       expect(followUps[0]).toContain('axios');
     });
 
+    it('withdraws every open ask, questions included, and says which', async () => {
+      const ids: string[] = [];
+      const pm = new PermissionManager(mockConfigService, (action: PendingAction) => ids.push(action.id));
+      const ask = pm.createCanUseToolCallback();
+      const bash = ask('Bash', { command: 'touch x' }, { signal: new AbortController().signal, toolUseID: 'tu-bash', requestId: 'r1' });
+      const question = ask('AskUserQuestion', { questions: [{ question: 'Which?', header: 'H', multiSelect: false, options: [{ label: 'A' }, { label: 'B' }] }] },
+        { signal: new AbortController().signal, toolUseID: 'tu-q', requestId: 'r2' });
+      await new Promise((r) => setImmediate(r));
+
+      expect(pm.clearPendingPermissions().sort()).toEqual([...ids].sort());
+      expect(ids).toHaveLength(2);
+      expect((await bash)?.behavior).toBe('deny');
+      expect((await question)?.behavior).toBe('deny');
+      expect(pm.clearPendingPermissions()).toEqual([]);
+    });
+
     it('AskUserQuestion intercept: cancellation returns deny without a follow-up message', async () => {
       const followUps: string[] = [];
       const permissionManager = new PermissionManager(

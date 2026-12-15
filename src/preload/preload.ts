@@ -341,6 +341,16 @@ const electronAPI: ElectronAPI = {
       return () => ipcRenderer.removeListener(IPC_CHANNELS.CLAUDE_ACTION_EXPIRED, handler);
     },
 
+    onAsksWithdrawn: (callback) => {
+      const handler = (
+        _event: Electron.IpcRendererEvent,
+        conversationId: string,
+        actionIds: string[]
+      ) => callback(conversationId, actionIds);
+      ipcRenderer.on(IPC_CHANNELS.CLAUDE_ASKS_WITHDRAWN, handler);
+      return () => ipcRenderer.removeListener(IPC_CHANNELS.CLAUDE_ASKS_WITHDRAWN, handler);
+    },
+
     onToolCapture: (callback) => {
       const handler = (
         _event: Electron.IpcRendererEvent,

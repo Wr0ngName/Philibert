@@ -1237,9 +1237,12 @@ export class PermissionManager {
   }
 
   /**
-   * Clear all pending permissions (e.g., on abort)
+   * Answer every ask still open "cancelled", as the turn they belong to is
+   * stopped or its session ends. Returns their action ids, for their cards to
+   * be taken away.
    */
-  clearPendingPermissions(): void {
+  clearPendingPermissions(): string[] {
+    const withdrawn = [...this.pendingPermissions.keys(), ...this.pendingQuestions.keys()];
     for (const [, pending] of this.pendingPermissions) {
       pending.cleanupAbortHandler?.();
       pending.resolve({
@@ -1259,6 +1262,7 @@ export class PermissionManager {
       });
     }
     this.pendingQuestions.clear();
+    return withdrawn;
   }
 
   /**

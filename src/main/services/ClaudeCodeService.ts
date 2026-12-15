@@ -2519,8 +2519,7 @@ export class ClaudeCodeService {
       // Ignore errors from closing (process may already be dead)
     }
 
-    // Clear pending permissions
-    instance.permissionManager.clearPendingPermissions();
+    this.withdrawAsks(conversationId, instance.permissionManager);
 
     // Restore original process.env values
     Object.entries(instance.originalEnv).forEach(([key, value]) => {
@@ -2780,8 +2779,8 @@ export class ClaudeCodeService {
       return;
     }
 
-    // Clear pending permissions (dismisses permission dialogs immediately)
-    instance.permissionManager.clearPendingPermissions();
+    // The asks still open go with the turn: their cards close now.
+    this.withdrawAsks(conversationId, instance.permissionManager);
     instance.stopRequested = true;
 
     try {
@@ -2817,7 +2816,7 @@ export class ClaudeCodeService {
     const instance = this.activeSessions.get(conversationId);
     if (!instance) return;
 
-    instance.permissionManager.clearPendingPermissions();
+    this.withdrawAsks(conversationId, instance.permissionManager);
     instance.abortController.abort();
     this.cleanupSession(conversationId);
     this.emitDone(conversationId);
@@ -2864,6 +2863,19 @@ export class ClaudeCodeService {
     this.send(IPC_CHANNELS.CLAUDE_TOOL_USE, conversationId, action);
     if (action.networkHost) void this.notificationService.showNetworkRequest(conversationId, action.id, action.networkHost);
     else this.notificationService.showPermissionRequest(conversationId, action.toolName, action.description);
+  }
+
+  /**
+   * The session's open asks answered "cancelled" — its turn stopped, or the
+   * session ending — and their cards and notifications taken away: left
+   * up, a card's Allow answered nothing, and marked its call as running.
+   */
+  private withdrawAsks(conversationId: string, permissionManager: PermissionManager): void {
+    const withdrawn = permissionManager.clearPendingPermissions();
+    if (withdrawn.length === 0) return;
+    for (const actionId of withdrawn) this.notificationService.closeNetworkRequest(actionId);
+    logger.info('Open asks withdrawn', { conversationId, withdrawn });
+    this.send(IPC_CHANNELS.CLAUDE_ASKS_WITHDRAWN, conversationId, withdrawn);
   }
 
   /**

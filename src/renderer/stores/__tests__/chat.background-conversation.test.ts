@@ -137,11 +137,14 @@ describe('tool use while another conversation is viewed', () => {
     const store = useChatStore();
     startThenSwitchAway(store);
 
+    // A call that ran, and an ask gone unanswered: one Done, the other not
+    // allowed — it never ran — and neither spinning on.
+    store.addAutoToolUseMessage(RUNNING, capture());
     store.addToolUseMessage(RUNNING, action());
     store.completeToolUseMessages(RUNNING);
 
-    const msg = (store.getBufferedMessages(RUNNING) ?? []).find(m => m.toolUse);
-    expect(msg?.toolUse?.status).toBe('executed');
+    const rows = (store.getBufferedMessages(RUNNING) ?? []).filter(m => m.toolUse).map(m => m.toolUse!.status);
+    expect(rows).toEqual(['executed', 'expired']);
   });
 
   it('keeps text that preceded a tool call', () => {

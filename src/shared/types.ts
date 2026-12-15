@@ -2541,6 +2541,12 @@ export const IPC_CHANNELS = {
   CLAUDE_TOOL_ALLOWED: 'claude:tool-allowed',
   /** A network ask expired: no command was left waiting on it (RunningCommands). Its card goes. */
   CLAUDE_ACTION_EXPIRED: 'claude:action-expired',
+  /**
+   * Asks still open when their turn was stopped or their session ended:
+   * answered "cancelled" in the main process. Their cards go, and their calls,
+   * which never ran, read not allowed.
+   */
+  CLAUDE_ASKS_WITHDRAWN: 'claude:asks-withdrawn',
   /** Channel mode status update (bridge health, session running) */
   CLAUDE_CHANNEL_STATUS: 'claude:channel-status',
   /** Claude wants to ask the user a multiple-choice question (AskUserQuestion tool) */

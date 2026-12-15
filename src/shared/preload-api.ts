@@ -279,6 +279,8 @@ export interface ElectronAPI {
     onToolAllowed: (callback: (conversationId: string, actionId: string, status: AllowedToolStatus) => void) => () => void;
     /** A network ask expired, no command being left waiting on it: its card goes. */
     onActionExpired: (callback: (conversationId: string, actionId: string) => void) => () => void;
+    /** Asks withdrawn with their turn or session: see IPC_CHANNELS.CLAUDE_ASKS_WITHDRAWN. */
+    onAsksWithdrawn: (callback: (conversationId: string, actionIds: string[]) => void) => () => void;
     /** Tool use captured from assistant message (all tools, including auto-approved) */
     onToolCapture: (callback: (conversationId: string, capture: ToolCaptureData) => void) => () => void;
     /** Tool result written to disk (output file path) */

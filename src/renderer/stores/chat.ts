@@ -2701,15 +2701,22 @@ export const useChatStore = defineStore('chat', () => {
   }
 
   /**
-   * Mark all in-flight tool use messages as 'executed'.
-   * Called when a query completes to ensure no tool use spinners linger.
+   * End the calls still in flight when a turn ends, so no spinner lingers:
+   * one allowed has run ('executed'); one whose ask is gone unanswered never
+   * ran, and reads not allowed ('expired') — "Done" there said it ran. An ask
+   * still open is left to its answer: a background agent's can outlast the
+   * turn.
    */
   function completeToolUseMessages(conversationId: string): void {
     const sink = messageSink(conversationId);
     if (!sink) return;
+    const open = new Set(conversationStates.value.get(conversationId)?.pendingActions.map((a) => a.id));
 
     for (const msg of sink) {
-      if (msg.toolUse && (msg.toolUse.status === 'pending' || msg.toolUse.status === 'approved')) {
+      if (msg.toolUse?.status === 'pending') {
+        if (open.has(msg.toolUse.actionId)) continue;
+        msg.toolUse.status = 'expired';
+      } else if (msg.toolUse?.status === 'approved') {
         msg.toolUse.status = 'executed';
         trackModificationsFor(conversationId, msg.toolUse);
       }

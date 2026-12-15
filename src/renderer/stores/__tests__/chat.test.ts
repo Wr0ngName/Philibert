@@ -850,6 +850,26 @@ describe('useChatStore', () => {
     });
   });
 
+  describe('the calls still in flight when a turn ends', () => {
+    it('ends an allowed one Done, an unanswered one Not allowed, and leaves an open ask to its answer', () => {
+      for (const id of ['ran', 'dropped', 'open']) {
+        store.addAutoToolUseMessage(TEST_CONV_ID, { toolUseBlockId: `toolu_${id}`, toolName: 'Bash', description: id, input: { command: id } });
+      }
+      store.enrichToolUseFromPermission(TEST_CONV_ID, createBashAction({ id: 'action_dropped', toolUseBlockId: 'toolu_dropped' }));
+      const open = createBashAction({ id: 'action_open', toolUseBlockId: 'toolu_open' });
+      store.addPendingAction(TEST_CONV_ID, open);
+      store.enrichToolUseFromPermission(TEST_CONV_ID, open);
+
+      store.completeToolUseMessages(TEST_CONV_ID);
+
+      expect(store.messages.filter((m) => m.toolUse).map((m) => [m.toolUse!.toolUseBlockId, m.toolUse!.status])).toEqual([
+        ['toolu_ran', 'executed'],
+        ['toolu_dropped', 'expired'],
+        ['toolu_open', 'pending'],
+      ]);
+    });
+  });
+
   describe('a call asked about before its capture', () => {
     it("takes the place of the call's background task row, as a capture does", () => {
       store.handleTaskNotification(TEST_CONV_ID, {
