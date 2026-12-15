@@ -16,6 +16,11 @@
  * the shell sandbox (`dangerouslyDisableSandbox`), as the model can.
  * `bg: <command>` has Claude start it in the background from the outset
  * (`run_in_background`), as the model often does.
+ * `read: <path>` has Claude read that file with the Read tool.
+ * A message of several `run:` or `read:` lines has Claude make all those
+ * calls in one reply, as the model does. Claude Code asks about commands one
+ * at a time, as it runs them in turn; reads it runs together, so several
+ * `read:` lines outside the project make several asks wait at once.
  * `write: <path>` has Claude write that file with the Write tool.
  *
  * `agent: <seconds>` has Claude start a background agent that works that
@@ -62,15 +67,20 @@ function replyText(request) {
  * one. Only the last message of the conversation counts: once it carries the call's result, or
  * anything else came after, the call is behind.
  */
-function askedCommand(request) {
+function askedCommands(request) {
   const background = lastAsked(request, /^bg: (.+)$/m);
-  if (background) return { id: `toolu_fake_${Date.now()}`, name: 'Bash', input: { command: background[1], description: `Run ${background[1]}`, run_in_background: true } };
-  const asked = lastAsked(request, /^run(!)?(?: (\d+))?: (.+)$/m);
-  if (!asked) return null;
-  const input = { command: asked[3], description: `Run ${asked[3]}`, timeout: Number(asked[2] ?? 600000) };
-  // `run!:` asks to run it outside the sandbox, as the model can.
-  if (asked[1]) input.dangerouslyDisableSandbox = true;
-  return { id: `toolu_fake_${Date.now()}`, name: 'Bash', input };
+  if (background) return [{ id: `toolu_fake_${Date.now()}`, name: 'Bash', input: { command: background[1], description: `Run ${background[1]}`, run_in_background: true } }];
+  const blocks = lastAskedBlocks(request);
+  if (blocks === null) return null;
+  const calls = [...blocks.join('\n').matchAll(/^(?:run(!)?(?: (\d+))?|(read)): (.+)$/gm)].map((asked, i) => {
+    const id = `toolu_fake_${Date.now()}_${i}`;
+    if (asked[3]) return { id, name: 'Read', input: { file_path: asked[4].trim() } };
+    const input = { command: asked[4], description: `Run ${asked[4]}`, timeout: Number(asked[2] ?? 600000) };
+    // `run!:` asks to run it outside the sandbox, as the model can.
+    if (asked[1]) input.dangerouslyDisableSandbox = true;
+    return { id, name: 'Bash', input };
+  });
+  return calls.length > 0 ? calls : null;
 }
 
 /**
@@ -82,14 +92,22 @@ function askedWrite(request) {
   return asked ? { id: `toolu_fake_${Date.now()}`, name: 'Write', input: { file_path: asked[1].trim(), content: 'Written by the fake API.\n' } } : null;
 }
 
-/** The text of the message just sent, matched against `pattern`, if it is the user's. */
-function lastAsked(request, pattern) {
+/**
+ * The text blocks of the message just sent, if it is the user's. Null once
+ * the last message carries a call's result.
+ */
+function lastAskedBlocks(request) {
   // The CLI may follow it with system messages of its own (its environment).
   const last = request.messages?.filter((m) => m.role !== 'system').at(-1);
   if (last?.role !== 'user') return null;
   const blocks = typeof last.content === 'string' ? [{ type: 'text', text: last.content }] : last.content;
   if (blocks.some((block) => block.type === 'tool_result')) return null;
-  return blocks.filter((block) => block.type === 'text').map((block) => pattern.exec(block.text)).find(Boolean) ?? null;
+  return blocks.filter((block) => block.type === 'text').map((block) => block.text);
+}
+
+/** The message just sent, its first text block that matches `pattern`, if it is the user's. */
+function lastAsked(request, pattern) {
+  return lastAskedBlocks(request)?.map((text) => pattern.exec(text)).find(Boolean) ?? null;
 }
 
 /** How long a compaction's summary takes to come. */
@@ -144,16 +162,18 @@ function message(request, text) {
   };
 }
 
-/** A streamed reply whose one block is `call`. */
-function streamToolCall(response, request, { id, name, input }) {
+/** A streamed reply whose blocks are `calls`, made together. */
+function streamToolCalls(response, request, calls) {
   response.writeHead(200, { 'content-type': 'text/event-stream', 'cache-control': 'no-cache', connection: 'keep-alive' });
   const send = (event, data) => response.write(`event: ${event}\ndata: ${JSON.stringify(data)}\n\n`);
   replies += 1;
   send('message_start', { type: 'message_start', message: { ...message(request, ''), content: [], stop_reason: null, usage: { ...usage(''), output_tokens: 1 } } });
-  send('content_block_start', { type: 'content_block_start', index: 0, content_block: { type: 'tool_use', id, name, input: {} } });
-  send('content_block_delta', { type: 'content_block_delta', index: 0, delta: { type: 'input_json_delta', partial_json: JSON.stringify(input) } });
-  send('content_block_stop', { type: 'content_block_stop', index: 0 });
-  send('message_delta', { type: 'message_delta', delta: { stop_reason: 'tool_use', stop_sequence: null }, usage: usage(JSON.stringify(input)) });
+  calls.forEach(({ id, name, input }, index) => {
+    send('content_block_start', { type: 'content_block_start', index, content_block: { type: 'tool_use', id, name, input: {} } });
+    send('content_block_delta', { type: 'content_block_delta', index, delta: { type: 'input_json_delta', partial_json: JSON.stringify(input) } });
+    send('content_block_stop', { type: 'content_block_stop', index });
+  });
+  send('message_delta', { type: 'message_delta', delta: { stop_reason: 'tool_use', stop_sequence: null }, usage: usage(JSON.stringify(calls.map((call) => call.input))) });
   send('message_stop', { type: 'message_stop' });
   response.end();
 }
@@ -194,12 +214,16 @@ const server = http.createServer((request, response) => {
         setTimeout(() => void stream(response, parsed, '<summary>A development discussion, summarised.</summary>'), COMPACTION_SECONDS * 1000);
         return;
       }
-      const call = parsed.tools?.length ? (agentCall(parsed) ?? askedCommand(parsed) ?? askedWrite(parsed)) : null;
-      if (call && !call.done && parsed.stream) {
-        streamToolCall(response, parsed, call);
+      const agent = parsed.tools?.length ? agentCall(parsed) : null;
+      const write = parsed.tools?.length ? askedWrite(parsed) : null;
+      const calls = !parsed.tools?.length ? null
+        : agent ? (agent.done ? null : [agent])
+          : askedCommands(parsed) ?? (write ? [write] : null);
+      if (calls && parsed.stream) {
+        streamToolCalls(response, parsed, calls);
         return;
       }
-      const text = call?.done ? 'The agent is done.' : replyText(parsed);
+      const text = agent?.done ? 'The agent is done.' : replyText(parsed);
       if (parsed.stream) {
         void stream(response, parsed, text);
       } else {
