@@ -37,7 +37,6 @@ import {
   AskUserQuestionAnswer,
 } from '../../../shared/types';
 import logger from '../../utils/logger';
-import type ConfigService from '../ConfigService';
 
 import type { SessionPermissionCache } from './SessionPermissionCache';
 import type { CanUseToolRequest } from './can-use-tool-requests';
@@ -213,7 +212,6 @@ function isSessionAllowRule(update: PermissionUpdate): update is Extract<Permiss
  * Manages tool permission requests and user approval flow
  */
 export class PermissionManager {
-  private configService: ConfigService;
   private pendingPermissions: Map<string, PendingPermission> = new Map();
   private pendingQuestions: Map<string, PendingQuestion> = new Map();
   /** Tool uses whose ask the CLI said only a person may approve, not yet asked. */
@@ -223,7 +221,6 @@ export class PermissionManager {
   private emitQuestionFollowUp?: AskUserQuestionFollowUpEmitter;
 
   constructor(
-    configService: ConfigService,
     emitToolUse: ToolUseEmitter,
     private sessionPermissionCache?: SessionPermissionCache,
     private conversationId?: string,
@@ -231,7 +228,6 @@ export class PermissionManager {
     emitQuestionFollowUp?: AskUserQuestionFollowUpEmitter,
     private sessionGrants?: SessionGrantHooks,
   ) {
-    this.configService = configService;
     this.emitToolUse = emitToolUse;
     this.emitToolAllowed = emitToolAllowed;
     this.emitQuestionFollowUp = emitQuestionFollowUp;
@@ -291,17 +287,6 @@ export class PermissionManager {
       // user message (CLI convention).
       if (toolName === ASK_USER_QUESTION_TOOL) {
         return this.handleAskUserQuestionRequest(actionId, options.toolUseID, input, options.signal);
-      }
-
-      // Auto-approve read operations if configured — but not an ask only the
-      // person may answer.
-      const config = await this.configService.getConfig();
-      if (!manualApprovalRequired && config.autoApproveReads && this.isReadOnlyTool(toolName)) {
-        logger.debug('Auto-approving read operation', { toolName });
-        return {
-          behavior: 'allow',
-          updatedInput: input,
-        };
       }
 
       // In a sandboxed discussion a command cannot leave the sandbox
@@ -596,14 +581,6 @@ export class PermissionManager {
         : lines.map((l) => `- ${l}`).join('\n');
 
     return `${ASK_USER_QUESTION_PREFIX} ${body}`;
-  }
-
-  /**
-   * Check if a tool is read-only (safe to auto-approve)
-   */
-  private isReadOnlyTool(toolName: string): boolean {
-    const readOnlyTools = ['Read', 'Glob', 'Grep', 'LS', 'ListFiles'];
-    return readOnlyTools.includes(toolName);
   }
 
   /**

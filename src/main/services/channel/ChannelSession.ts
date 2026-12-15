@@ -21,6 +21,7 @@ import { ASK_USER_QUESTION_TOOL } from '../../../shared/ask-user-question';
 import { toPersistedEffort } from '../../../shared/effort';
 import type { TokenCounts } from '../../../shared/model-pricing';
 import { costUsdForModel, roundUsd, tokenCountsFromApiUsage } from '../../../shared/model-pricing';
+import { READ_ANYWHERE_RULES } from '../../../shared/session-permissions';
 import type { SystemPromptChoice } from '../../../shared/system-prompt';
 import type { ChannelUsageData, ChannelModelTokens, EffortLevel, ThinkingMode } from '../../../shared/types';
 import { MAIN_CONSTANTS } from '../../constants/app';
@@ -174,6 +175,8 @@ export interface ChannelSessionOptions {
   folders: ChannelFolders;
   /** Edit without asking in them (DiscussionSettings.editWithoutAsking): Claude Code's acceptEdits mode. */
   editWithoutAsking: boolean;
+  /** Read anywhere without asking (DiscussionSettings.readAnywhere): READ_ANYWHERE_RULES, in its start settings. */
+  readAnywhere: boolean;
   resumeSessionId?: string;
   onFatalError?: ChannelSessionErrorCallback;
   onPtyError?: ChannelSessionErrorCallback;
@@ -196,6 +199,7 @@ export class ChannelSession {
   readonly sandbox: Record<string, unknown>;
   readonly folders: ChannelFolders;
   readonly editWithoutAsking: boolean;
+  readonly readAnywhere: boolean;
   private onFatalError?: ChannelSessionErrorCallback;
   private onPtyError?: ChannelSessionErrorCallback;
   private onPermissionRequest?: ChannelSessionPermissionCallback;
@@ -228,6 +232,7 @@ export class ChannelSession {
     this.sandbox = options.sandbox;
     this.folders = options.folders;
     this.editWithoutAsking = options.editWithoutAsking;
+    this.readAnywhere = options.readAnywhere;
     this.resumeSessionId = options.resumeSessionId || null;
     this.onFatalError = options.onFatalError;
     this.onPtyError = options.onPtyError;
@@ -304,13 +309,14 @@ export class ChannelSession {
       args.push(...systemPromptArgs);
     }
 
-    // The sandbox and the file protection, in the flag-settings layer
-    // (--settings): above the user's own settings, as the SDK's `sandbox`
-    // option is. Not in the settings.local.json above, which a user's own
-    // settings outrank.
+    // The sandbox, the file protection and reading anywhere, in the
+    // flag-settings layer (--settings): above the user's own settings, as the
+    // SDK's `sandbox` option is. Not in the settings.local.json above, which
+    // a user's own settings outrank.
     const startSettingsPath = path.join(this.sessionDir, 'start-settings.json');
     fs.writeFileSync(startSettingsPath, JSON.stringify({
       sandbox: this.sandbox,
+      ...(this.readAnywhere ? { permissions: { allow: [...READ_ANYWHERE_RULES] } } : {}),
       hooks: {
         PreToolUse: [{
           matcher: FILE_WRITE_TOOLS_MATCHER,

@@ -97,7 +97,8 @@ const run = (
   thinkingMode: DiscussionSettings['thinkingMode'],
   sandboxed = true,
   editWithoutAsking = false,
-): DiscussionSettings => ({ model, effortLevel, thinkingMode, sandboxed, editWithoutAsking });
+  readAnywhere = false,
+): DiscussionSettings => ({ model, effortLevel, thinkingMode, sandboxed, editWithoutAsking, readAnywhere });
 
 describe("a discussion's model, effort and thinking", () => {
   it('are not changed by what is picked in another discussion', async () => {
@@ -196,7 +197,7 @@ describe("a discussion's edit mode", () => {
   });
 
   it('starts a new discussion on the default set in Settings, and is sent with each message', async () => {
-    await settings.setSandbox({ enabledByDefault: true, editWithoutAskingByDefault: true, allowedDomains: [], allowWrite: [] });
+    await settings.setSandbox({ enabledByDefault: true, editWithoutAskingByDefault: true, readAnywhereByDefault: false, allowedDomains: [], allowWrite: [] });
     store.createNewConversation();
     const id = await turn('hello');
 
@@ -230,6 +231,42 @@ describe("a discussion's edit mode", () => {
     expect(store.reportedModes.get(id)).toBe('plan');
     // Followed, never pushed back: the report is what is in force already.
     expect(switched).toEqual([]);
+  });
+});
+
+describe("a discussion's reading anywhere", () => {
+  let switched: [string, boolean][];
+
+  beforeEach(() => {
+    switched = [];
+    mainHandlers.set('claude:set-read-anywhere', (_event, conversationId, on) => {
+      switched.push([conversationId as string, on as boolean]);
+    });
+  });
+
+  it('starts a new discussion on the default set in Settings — off unless set — and is sent with each message', async () => {
+    store.createNewConversation();
+    const off = await turn('hello');
+    await settings.setSandbox({ enabledByDefault: true, editWithoutAskingByDefault: false, readAnywhereByDefault: true, allowedDomains: [], allowWrite: [] });
+    store.createNewConversation();
+    const on = await turn('again');
+
+    expect(sends).toEqual([
+      [off, 'hello', expect.objectContaining({ readAnywhere: false })],
+      [on, 'again', expect.objectContaining({ readAnywhere: true })],
+    ]);
+  });
+
+  it('reaches the running session at once when switched, is saved with the discussion, and leaves the default as it is', async () => {
+    store.createNewConversation();
+    const id = await turn('hello');
+
+    await store.setCurrentSettings({ readAnywhere: true });
+    await settle(20);
+
+    expect(switched).toEqual([[id, true]]);
+    expect(onDisk(id)).toMatchObject({ readAnywhere: true });
+    expect(settings.sandbox.readAnywhereByDefault).toBe(false);
   });
 });
 
@@ -275,7 +312,7 @@ describe("a discussion's sandbox", () => {
   });
 
   it('starts a new discussion on the default, as it is set in Settings', async () => {
-    await settings.setSandbox({ enabledByDefault: false, editWithoutAskingByDefault: false, allowedDomains: [], allowWrite: [] });
+    await settings.setSandbox({ enabledByDefault: false, editWithoutAskingByDefault: false, readAnywhereByDefault: false, allowedDomains: [], allowWrite: [] });
     store.createNewConversation();
     const id = await turn('hello');
 

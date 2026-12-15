@@ -60,7 +60,6 @@ vi.mock('../../../utils/logger', () => ({
 
 describe('PermissionManager', () => {
   let permissionManager: PermissionManager;
-  let mockConfigService: any;
   let capturedAction: PendingAction | null;
   let emitToolUse: (action: PendingAction) => void;
 
@@ -68,20 +67,13 @@ describe('PermissionManager', () => {
     // Reset captured action
     capturedAction = null;
 
-    // Mock ConfigService
-    mockConfigService = {
-      getConfig: vi.fn().mockResolvedValue({
-        autoApproveReads: false,
-      }),
-    };
-
     // Tool use emitter that captures the action
     emitToolUse = (action: PendingAction) => {
       capturedAction = action;
     };
 
     // Create PermissionManager instance
-    permissionManager = new PermissionManager(mockConfigService, emitToolUse);
+    permissionManager = new PermissionManager(emitToolUse);
   });
 
   describe('describePermissionSuggestions (via public API)', () => {
@@ -807,36 +799,6 @@ describe('PermissionManager', () => {
         scopeOptions: [{ scope: 'session', variant: 'edit-mode', label: 'Edit without asking in the allowed folders, in this discussion' }],
       });
     });
-
-    it('should not include permissionInfo when auto-approving reads', async () => {
-      // Configure auto-approve for reads
-      mockConfigService.getConfig.mockResolvedValue({
-        autoApproveReads: true,
-      });
-
-      const canUseTool = permissionManager.createCanUseToolCallback();
-      const signal = new AbortController().signal;
-
-      const suggestions: PermissionUpdate[] = [
-        {
-          type: 'addRules',
-          rules: [{ toolName: 'Read' }],
-          behavior: 'allow',
-          destination: 'session',
-        },
-      ];
-
-      const result = await canUseTool('Read', { file_path: '/test.txt' }, {
-        signal,
-        toolUseID: 'test-id',
-        requestId: 'test-request-id',
-        suggestions,
-      });
-
-      // Should auto-approve without emitting action
-      expect(result!.behavior).toBe('allow');
-      expect(capturedAction).toBeNull(); // No action emitted
-    });
   });
 
   describe('edge cases', () => {
@@ -1188,7 +1150,7 @@ describe('PermissionManager', () => {
         expect(option.label).not.toContain('bjm82j1ga');
       }
       // Shortened on screen only: the rules the CLI wrote are what it gets.
-      permissionManager = new PermissionManager(mockConfigService, emitToolUse);
+      permissionManager = new PermissionManager(emitToolUse);
       const canUseTool = permissionManager.createCanUseToolCallback();
       const pending = canUseTool('Bash', { command }, { signal: new AbortController().signal, toolUseID: 't2', requestId: 'r2', suggestions });
       await new Promise(resolve => setImmediate(resolve));
@@ -1326,7 +1288,6 @@ describe('PermissionManager', () => {
       const cache = new SessionPermissionCache();
       const sync = vi.fn(options.sync ?? (async () => {}));
       const pm = new PermissionManager(
-        mockConfigService,
         emitToolUse,
         cache,
         'conv-1',
@@ -1351,7 +1312,7 @@ describe('PermissionManager', () => {
       const cache = new SessionPermissionCache();
       cache.addRule('conv-1', 'Bash', 'npm test *');
       cache.addRule('conv-1', 'Write');
-      const pm = new PermissionManager(mockConfigService, emitToolUse, cache, 'conv-1');
+      const pm = new PermissionManager(emitToolUse, cache, 'conv-1');
 
       void pm.createCanUseToolCallback()('Bash', { command: 'rm -rf build' }, {
         signal: new AbortController().signal, toolUseID: 't', requestId: 'r', suggestions: undefined,
@@ -1535,7 +1496,6 @@ describe('PermissionManager', () => {
       const executedActionIds: string[] = [];
 
       const pm = new PermissionManager(
-        mockConfigService,
         (action: PendingAction) => { capturedActions.push(action); },
         cache,
         conversationId,
@@ -1621,7 +1581,6 @@ describe('PermissionManager', () => {
         const actions: PendingAction[] = [];
         const executed: string[] = [];
         const pm = new PermissionManager(
-          mockConfigService,
           (action: PendingAction) => { actions.push(action); },
           new SessionPermissionCache(),
           'conv-1',
@@ -1682,7 +1641,6 @@ describe('PermissionManager', () => {
       const capturedActions: PendingAction[] = [];
 
       const pm = new PermissionManager(
-        mockConfigService,
         (action: PendingAction) => { capturedActions.push(action); },
         cache,
         conversationId,
@@ -1733,7 +1691,6 @@ describe('PermissionManager', () => {
     it('AskUserQuestion intercept: emits ask-user-question action and short-circuits SDK execution', async () => {
       const followUps: string[] = [];
       const permissionManager = new PermissionManager(
-        mockConfigService,
         emitToolUse,
         undefined,
         'conv-1',
@@ -1793,7 +1750,7 @@ describe('PermissionManager', () => {
 
     it('withdraws every open ask, questions included, and says which', async () => {
       const ids: string[] = [];
-      const pm = new PermissionManager(mockConfigService, (action: PendingAction) => ids.push(action.id));
+      const pm = new PermissionManager((action: PendingAction) => ids.push(action.id));
       const ask = pm.createCanUseToolCallback();
       const bash = ask('Bash', { command: 'touch x' }, { signal: new AbortController().signal, toolUseID: 'tu-bash', requestId: 'r1' });
       const question = ask('AskUserQuestion', { questions: [{ question: 'Which?', header: 'H', multiSelect: false, options: [{ label: 'A' }, { label: 'B' }] }] },
@@ -1810,7 +1767,6 @@ describe('PermissionManager', () => {
     it('AskUserQuestion intercept: cancellation returns deny without a follow-up message', async () => {
       const followUps: string[] = [];
       const permissionManager = new PermissionManager(
-        mockConfigService,
         emitToolUse,
         undefined,
         'conv-1',
@@ -1857,7 +1813,7 @@ describe('PermissionManager', () => {
     });
 
     it('AskUserQuestion intercept: invalid payload denies with a clear message', async () => {
-      const permissionManager = new PermissionManager(mockConfigService, emitToolUse);
+      const permissionManager = new PermissionManager(emitToolUse);
       const canUseTool = permissionManager.createCanUseToolCallback();
       const abortController = new AbortController();
 
@@ -1877,7 +1833,6 @@ describe('PermissionManager', () => {
     it('AskUserQuestion intercept: multiSelect answers are formatted as comma-separated', async () => {
       const followUps: string[] = [];
       const permissionManager = new PermissionManager(
-        mockConfigService,
         emitToolUse,
         undefined,
         'conv-1',
@@ -1923,7 +1878,7 @@ describe('PermissionManager', () => {
     });
 
     it('AskUserQuestion: createPendingAction returns null as defense-in-depth', async () => {
-      const permissionManager = new PermissionManager(mockConfigService, emitToolUse);
+      const permissionManager = new PermissionManager(emitToolUse);
       // Call the private method via casting; verifies the safety net at line ~470
       const result = (permissionManager as unknown as {
         createPendingAction: (id: string, toolName: string, input: Record<string, unknown>) => unknown | null;
@@ -1934,7 +1889,6 @@ describe('PermissionManager', () => {
     it('should work without cache (backward compatibility)', async () => {
       // Create PermissionManager without cache args
       const permissionManager = new PermissionManager(
-        mockConfigService,
         emitToolUse,
         // No cache or conversationId
       );
@@ -2007,7 +1961,7 @@ describe('PermissionManager', () => {
 
     it('is allowed once or denied: no "this session" or "in project" it could not keep to', async () => {
       const cache = new SessionPermissionCache();
-      const manager = new PermissionManager(mockConfigService, emitToolUse, cache, 'conv-1');
+      const manager = new PermissionManager(emitToolUse, cache, 'conv-1');
       await cliWrites(manager, RAW_REQUEST);
 
       const pending = manager.createCanUseToolCallback()('Bash', DANGER_INPUT, dangerOptions());
@@ -2025,7 +1979,7 @@ describe('PermissionManager', () => {
     });
 
     it("is asked although the session has a grant of the tool", async () => {
-      const manager = new PermissionManager(mockConfigService, emitToolUse, sessionBashCache('conv-1'), 'conv-1');
+      const manager = new PermissionManager(emitToolUse, sessionBashCache('conv-1'), 'conv-1');
       const canUseTool = manager.createCanUseToolCallback();
 
       await cliWrites(manager, RAW_REQUEST);
@@ -2035,19 +1989,9 @@ describe('PermissionManager', () => {
       expect(capturedAction?.onceOnly).toBe(true);
     });
 
-    it('is asked although reads are approved automatically', async () => {
-      mockConfigService.getConfig.mockResolvedValue({ autoApproveReads: true });
-      const manager = new PermissionManager(mockConfigService, emitToolUse);
-      await cliWrites(manager, RAW_REQUEST.replace('"tool_name":"Bash"', '"tool_name":"Read"'));
-
-      void manager.createCanUseToolCallback()('Read', { file_path: '/etc/shadow' }, dangerOptions());
-      await new Promise(resolve => setImmediate(resolve));
-      expect(capturedAction?.toolName).toBe('Read');
-    });
-
     it('stays open when another ask for the tool is allowed always', async () => {
       const actions: PendingAction[] = [];
-      const manager = new PermissionManager(mockConfigService, (action) => actions.push(action), new SessionPermissionCache(), 'conv-1');
+      const manager = new PermissionManager((action) => actions.push(action), new SessionPermissionCache(), 'conv-1');
       const canUseTool = manager.createCanUseToolCallback();
       await cliWrites(manager, RAW_REQUEST);
 
@@ -2071,7 +2015,7 @@ describe('PermissionManager', () => {
     });
 
     it('marks only the tool use the CLI marked, once', async () => {
-      const manager = new PermissionManager(mockConfigService, emitToolUse);
+      const manager = new PermissionManager(emitToolUse);
       // The same ask without the safety check: the CLI's ordinary request.
       await cliWrites(manager, RAW_REQUEST.replace('"classifier_approvable":false', '"classifier_approvable":true'));
       const canUseTool = manager.createCanUseToolCallback();

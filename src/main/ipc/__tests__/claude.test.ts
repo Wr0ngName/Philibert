@@ -43,6 +43,7 @@ vi.mock('../../utils/logger', () => ({
 
 const mockClaudeService = {
   sendMessage: vi.fn(),
+  setReadAnywhere: vi.fn(),
   approveAction: vi.fn(),
   rejectAction: vi.fn(),
   abort: vi.fn(),
@@ -64,7 +65,7 @@ import { setupClaudeIPC } from '../claude';
 // Test conversation ID used across tests
 const TEST_CONV_ID = 'test-conv-123';
 /** The discussion's own model, effort and thinking, which every send now says. */
-const SETTINGS: DiscussionSettings = { model: 'claude-haiku-4-5-20251001', effortLevel: 'low', thinkingMode: 'disabled', sandboxed: true, editWithoutAsking: false };
+const SETTINGS: DiscussionSettings = { model: 'claude-haiku-4-5-20251001', effortLevel: 'low', thinkingMode: 'disabled', sandboxed: true, editWithoutAsking: false, readAnywhere: false };
 
 describe('Claude IPC handlers', () => {
   let handlers: Map<string, (...args: unknown[]) => unknown>;
@@ -166,6 +167,14 @@ describe('Claude IPC handlers', () => {
       await expect(handler({}, TEST_CONV_ID, 'Hello', '/home/user', undefined, undefined, { ...SETTINGS, sandboxed: undefined }))
         .rejects.toThrow(IpcError);
       await expect(handler({}, TEST_CONV_ID, 'Hello', '/home/user', undefined, undefined, { ...SETTINGS, sandboxed: 'no' }))
+        .rejects.toThrow(IpcError);
+      expect(mockClaudeService.sendMessage).not.toHaveBeenCalled();
+    });
+
+    it('refuses settings that do not say whether the discussion reads anywhere without asking', async () => {
+      await expect(handler({}, TEST_CONV_ID, 'Hello', '/home/user', undefined, undefined, { ...SETTINGS, readAnywhere: undefined }))
+        .rejects.toThrow(IpcError);
+      await expect(handler({}, TEST_CONV_ID, 'Hello', '/home/user', undefined, undefined, { ...SETTINGS, readAnywhere: 'no' }))
         .rejects.toThrow(IpcError);
       expect(mockClaudeService.sendMessage).not.toHaveBeenCalled();
     });
@@ -294,6 +303,23 @@ describe('Claude IPC handlers', () => {
   // ===========================================================================
   // CLAUDE_APPROVE
   // ===========================================================================
+  describe('CLAUDE_SET_READ_ANYWHERE handler', () => {
+    const handler = () => handlers.get(IPC_CHANNELS.CLAUDE_SET_READ_ANYWHERE)!;
+
+    it("switches the discussion's running session", async () => {
+      mockClaudeService.setReadAnywhere.mockResolvedValue(undefined);
+      await handler()({}, TEST_CONV_ID, true);
+      await handler()({}, TEST_CONV_ID, false);
+      expect(mockClaudeService.setReadAnywhere.mock.calls).toEqual([[TEST_CONV_ID, true], [TEST_CONV_ID, false]]);
+    });
+
+    it('refuses anything but on or off, and a missing discussion', async () => {
+      await expect(handler()({}, TEST_CONV_ID, 'yes')).rejects.toThrow(IpcError);
+      await expect(handler()({}, '', true)).rejects.toThrow(IpcError);
+      expect(mockClaudeService.setReadAnywhere).not.toHaveBeenCalled();
+    });
+  });
+
   describe('CLAUDE_APPROVE handler', () => {
     let handler: (...args: unknown[]) => unknown;
 

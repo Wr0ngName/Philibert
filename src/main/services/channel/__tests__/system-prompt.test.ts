@@ -88,6 +88,7 @@ async function startWith(
   systemPrompt: SystemPromptChoice,
   sandbox: Record<string, unknown> = cliSandboxSettings(false, defaultSandboxPreferences()),
   editWithoutAsking = false,
+  readAnywhere = false,
 ): Promise<string[]> {
   session = new ChannelSession({
     conversationId: CONVERSATION,
@@ -105,6 +106,7 @@ async function startWith(
     sandbox,
     folders: FOLDERS,
     editWithoutAsking,
+    readAnywhere,
   });
   await session.start();
   expect(spawnPty).toHaveBeenCalledTimes(1);
@@ -121,7 +123,7 @@ describe('a channel session starts the CLI', () => {
   };
 
   it('under the discussion\'s sandbox and the file protection, given in the flag-settings layer', async () => {
-    const sandbox = cliSandboxSettings(true, { enabledByDefault: true, editWithoutAskingByDefault: false, allowedDomains: ['example.com'], allowWrite: ['/srv/cache'] });
+    const sandbox = cliSandboxSettings(true, { enabledByDefault: true, editWithoutAskingByDefault: false, readAnywhereByDefault: false, allowedDomains: ['example.com'], allowWrite: ['/srv/cache'] });
     const args = await startWith({ claudeCodePrompt: true, instructions: '' }, sandbox);
 
     const settingsFile = args[args.indexOf('--settings') + 1];
@@ -153,6 +155,16 @@ describe('a channel session starts the CLI', () => {
     spawnPty.mockClear();
 
     expect(await startWith({ claudeCodePrompt: true, instructions: '' })).not.toContain('--permission-mode');
+  });
+
+  it('reading anywhere without asking when the discussion does — the rule in the flag-settings layer — and not otherwise', async () => {
+    const settingsOf = (args: string[]) => JSON.parse(fs.readFileSync(args[args.indexOf('--settings') + 1], 'utf-8'));
+    const reading = await startWith({ claudeCodePrompt: true, instructions: '' }, undefined, false, true);
+    expect(settingsOf(reading).permissions).toEqual({ allow: ['Read'] });
+    await session?.stop();
+    spawnPty.mockClear();
+
+    expect(settingsOf(await startWith({ claudeCodePrompt: true, instructions: '' }))).not.toHaveProperty('permissions');
   });
 
   it('with the folders Claude may change besides its own, and all of them for the protection hook', async () => {

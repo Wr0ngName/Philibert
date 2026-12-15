@@ -185,6 +185,8 @@ describe('SessionPermissionsDropdown sandbox', () => {
   let getToolGrants: ReturnType<typeof vi.fn>;
   /** The running session's edit mode, switched (main: ClaudeCodeService.setEditWithoutAsking). */
   let setEditWithoutAsking: ReturnType<typeof vi.fn>;
+  /** The running session's reading anywhere, switched (main: ClaudeCodeService.setReadAnywhere). */
+  let setReadAnywhere: ReturnType<typeof vi.fn>;
   /** The sandbox switched, told to the running session (main: ClaudeCodeService.discussionSettingsChanged). */
   let discussionSettingsChanged: ReturnType<typeof vi.fn>;
   /** "Stop and apply now" on a pending change (main: ClaudeCodeService.applyPermissionsNow). */
@@ -194,6 +196,7 @@ describe('SessionPermissionsDropdown sandbox', () => {
     setActivePinia(createPinia());
     getToolGrants = vi.fn().mockResolvedValue([]);
     setEditWithoutAsking = vi.fn().mockResolvedValue(undefined);
+    setReadAnywhere = vi.fn().mockResolvedValue(undefined);
     discussionSettingsChanged = vi.fn().mockResolvedValue(false);
     applyPermissionsNow = vi.fn().mockResolvedValue(undefined);
     (globalThis as unknown as { window: Record<string, unknown> }).window.electron = {
@@ -204,6 +207,7 @@ describe('SessionPermissionsDropdown sandbox', () => {
         revokeProjectPermission: vi.fn(),
         getToolGrants,
         setEditWithoutAsking,
+        setReadAnywhere,
         discussionSettingsChanged,
         applyPermissionsNow,
       },
@@ -413,6 +417,35 @@ describe('SessionPermissionsDropdown sandbox', () => {
     });
   });
 
+  describe('its reading anywhere', () => {
+    beforeEach(() => {
+      (window.electron.claude.getSessionPermissions as ReturnType<typeof vi.fn>).mockResolvedValue([]);
+    });
+
+    it('is a switch right under the edit mode, off by default: a read outside the allowed folders asks', async () => {
+      const wrapper = await mountOpen();
+
+      const switches = wrapper.findAll('[role="switch"]').map((s) => s.attributes('data-testid'));
+      expect(switches.slice(switches.indexOf('edit-toggle'), switches.indexOf('edit-toggle') + 2)).toEqual(['edit-toggle', 'read-toggle']);
+      expect(wrapper.get('[data-testid="read-toggle"]').attributes('aria-checked')).toBe('false');
+      expect(wrapper.get('[data-testid="read-summary"]').text()).toBe('Reads outside the allowed folders ask.');
+    });
+
+    it('switches the running session at once and says what it lets through, the shield staying as it was: a read changes nothing', async () => {
+      const wrapper = await mountOpen();
+
+      await wrapper.get('[data-testid="read-toggle"]').trigger('click');
+      await flushPromises();
+
+      expect(setReadAnywhere).toHaveBeenCalledWith('conv-1', true);
+      expect(setEditWithoutAsking).not.toHaveBeenCalled();
+      expect(useConversationsStore().settingsOf('conv-1').readAnywhere).toBe(true);
+      expect(wrapper.get('[data-testid="read-toggle"]').attributes('aria-checked')).toBe('true');
+      expect(wrapper.get('[data-testid="read-summary"]').text()).toBe('Any file on this computer: read unasked.');
+      expect(wrapper.get('[data-testid="permissions-shield"]').attributes('data-state')).toBe('asks');
+    });
+  });
+
   describe("the shield's colour: how far something can change without asking", () => {
     const state = (wrapper: ReturnType<typeof mount>) => wrapper.get('[data-testid="permissions-shield"]').attributes('data-state');
     const sessionRules = (...entries: SessionPermissionEntry[]) =>
@@ -489,9 +522,9 @@ describe('SessionPermissionsDropdown sandbox', () => {
 
     const setup = (wrapper: ReturnType<typeof mount>) => wrapper.find('[data-testid="windows-sandbox-setup"]');
 
-    /** The sandbox's own lines: not the edit mode's, below it. */
+    /** The sandbox's own lines: not the edit mode's nor reading anywhere's, below it. */
     const sandboxLines = (wrapper: ReturnType<typeof mount>) =>
-      wrapper.get('[data-testid="sandbox-section"]').findAll('p:not([data-testid^="edit-"])').map((p) => p.text());
+      wrapper.get('[data-testid="sandbox-section"]').findAll('p:not([data-testid^="edit-"]):not([data-testid^="read-"])').map((p) => p.text());
 
     /** The switch's state: on or off, and whether it can be changed. */
     const toggle = (wrapper: ReturnType<typeof mount>) => {

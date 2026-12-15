@@ -244,6 +244,7 @@ const localSpeechModel = ref<WhisperModelId>(DEFAULT_WHISPER_MODEL);
 const localSpeechLanguage = ref(WHISPER_AUTO_LANGUAGE);
 const localSandboxDefault = ref(DEFAULT_CONFIG.sandbox.enabledByDefault);
 const localEditDefault = ref(DEFAULT_CONFIG.sandbox.editWithoutAskingByDefault);
+const localReadDefault = ref(DEFAULT_CONFIG.sandbox.readAnywhereByDefault);
 /** Starting new discussions unsandboxed, waiting for its confirming: what it would let through (unsandboxedByDefaultWarning). */
 const sandboxDefaultOffWarning = ref<string | null>(null);
 
@@ -607,6 +608,7 @@ function loadFromConfig(): void {
   localSpeechLanguage.value = saved.speechLanguage;
   localSandboxDefault.value = saved.sandbox.enabledByDefault;
   localEditDefault.value = saved.sandbox.editWithoutAskingByDefault;
+  localReadDefault.value = saved.sandbox.readAnywhereByDefault;
   sandboxDefaultOffWarning.value = null;
   localSandboxDomains.value = saved.sandbox.allowedDomains.join('\n');
   localSandboxWrite.value = saved.sandbox.allowWrite.join('\n');
@@ -663,6 +665,7 @@ async function saveSettings() {
   await settingsStore.setSandbox({
     enabledByDefault: localSandboxDefault.value,
     editWithoutAskingByDefault: localEditDefault.value,
+    readAnywhereByDefault: localReadDefault.value,
     allowedDomains: sandboxListLines(localSandboxDomains.value),
     allowWrite: sandboxListLines(localSandboxWrite.value),
   });
@@ -1080,8 +1083,24 @@ function cancel() {
                   data-testid="edit-default-toggle"
                 />
               </div>
+              <div class="flex items-center justify-between gap-4">
+                <div class="flex-1">
+                  <div class="text-sm font-medium text-surface-700 dark:text-surface-300">
+                    Read anywhere without asking in new discussions
+                  </div>
+                  <div class="text-xs text-surface-500 dark:text-surface-400 mt-1">
+                    Claude reads any file on this computer without asking first. Off, it reads the discussion's folder
+                    and the folders below without asking, and asks for any other file.
+                  </div>
+                </div>
+                <ToggleSwitch
+                  v-model="localReadDefault"
+                  label="Toggle reading anywhere without asking in new discussions"
+                  data-testid="read-default-toggle"
+                />
+              </div>
               <p class="text-xs text-surface-500 dark:text-surface-400">
-                Each discussion can change both in its permissions menu (the shield).
+                Each discussion can change all three in its permissions menu (the shield).
               </p>
               <div
                 v-if="sandboxDefaultOffWarning"

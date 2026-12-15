@@ -19,6 +19,17 @@ export type FileWriteTool = typeof FILE_WRITE_TOOL_NAMES[number];
 export const FILE_WRITE_TOOL_SET: ReadonlySet<string> = new Set(FILE_WRITE_TOOL_NAMES);
 
 /**
+ * "Read anywhere without asking" (DiscussionSettings.readAnywhere), as the
+ * CLI is given it: an allow rule for each of its tools that reads files,
+ * whole, so in force wherever the file is. The bundled CLI 2.1.332 reads
+ * files with Read alone: its tool list has no Glob nor Grep (it searches
+ * through Bash, which this does not touch). Measured: with no rule, a Read
+ * outside the working folder asks; with `Read` given at start or mid-session
+ * (applyFlagSettings), it does not.
+ */
+export const READ_ANYWHERE_RULES: readonly string[] = ['Read'];
+
+/**
  * A rule as the CLI writes it in a settings file: the tool alone, or
  * `Tool(content)` with `\`, `(` and `)` in the content escaped with a
  * backslash. The CLI 2.1.280 bundle serialises rules this way (`Yn` / `a`)

@@ -222,7 +222,7 @@ describe('ConfigService', () => {
       expect(config).toHaveProperty('workingDirectory');
       expect(config).toHaveProperty('theme');
       expect(config).toHaveProperty('fontSize');
-      expect(config).toHaveProperty('autoApproveReads');
+      expect(config).not.toHaveProperty('autoApproveReads');
     });
 
     it('should return a copy, not the internal reference', async () => {
@@ -283,16 +283,25 @@ describe('ConfigService', () => {
       for (const platform of ['linux', 'darwin', 'win32']) {
         onPlatform(platform);
         await service.ensureInitialized();
-        expect((await service.getConfig()).sandbox).toEqual({ enabledByDefault: true, editWithoutAskingByDefault: false, allowedDomains: [], allowWrite: [] });
+        expect((await service.getConfig()).sandbox).toEqual({ enabledByDefault: true, editWithoutAskingByDefault: false, readAnywhereByDefault: false, allowedDomains: [], allowWrite: [] });
         expect((await service.getSandboxPreferences()).enabledByDefault).toBe(true);
       }
     });
 
     it('keeps a default set by the user', async () => {
       await service.ensureInitialized();
-      await service.setConfig({ sandbox: { enabledByDefault: false, editWithoutAskingByDefault: false, allowedDomains: [], allowWrite: [] } });
+      await service.setConfig({ sandbox: { enabledByDefault: false, editWithoutAskingByDefault: false, readAnywhereByDefault: false, allowedDomains: [], allowWrite: [] } });
 
       expect((await service.getSandboxPreferences()).enabledByDefault).toBe(false);
+    });
+
+    it('keeps reading anywhere by default when the user set it, and a config from before it reads nowhere unasked', async () => {
+      await service.ensureInitialized();
+      mockStoreData.set('sandbox', { enabledByDefault: true, editWithoutAskingByDefault: false, allowedDomains: [], allowWrite: [] });
+      expect((await service.getSandboxPreferences()).readAnywhereByDefault).toBe(false);
+
+      await service.setConfig({ sandbox: { enabledByDefault: true, editWithoutAskingByDefault: false, readAnywhereByDefault: true, allowedDomains: [], allowWrite: [] } });
+      expect((await service.getSandboxPreferences()).readAnywhereByDefault).toBe(true);
     });
 
     it('stores each project\'s own lists as the sandbox takes them, forgetting a project left with none', async () => {
@@ -314,14 +323,14 @@ describe('ConfigService', () => {
       await service.ensureInitialized();
       await service.setConfig({
         sandbox: {
-          enabledByDefault: false, editWithoutAskingByDefault: false,
+          enabledByDefault: false, editWithoutAskingByDefault: false, readAnywhereByDefault: false,
           allowedDomains: [' example.com ', 'example.com', '*.npmjs.org', 'https://evil.test/x', ''],
           allowWrite: ['~/.npm', 'relative/dir', '/srv/cache', '/srv/cache'],
         },
       });
 
       expect(mockStoreData.get('sandbox')).toEqual({
-        enabledByDefault: false, editWithoutAskingByDefault: false,
+        enabledByDefault: false, editWithoutAskingByDefault: false, readAnywhereByDefault: false,
         allowedDomains: ['example.com', '*.npmjs.org'],
         allowWrite: ['~/.npm', '/srv/cache'],
       });
@@ -332,7 +341,7 @@ describe('ConfigService', () => {
       mockStoreData.set('sandbox', { enabledByDefault: 'yes', allowedDomains: ['ok.example', 42] });
       await service.ensureInitialized();
 
-      expect(await service.getSandboxPreferences()).toEqual({ enabledByDefault: true, editWithoutAskingByDefault: false, allowedDomains: ['ok.example'], allowWrite: [] });
+      expect(await service.getSandboxPreferences()).toEqual({ enabledByDefault: true, editWithoutAskingByDefault: false, readAnywhereByDefault: false, allowedDomains: ['ok.example'], allowWrite: [] });
     });
   });
 
@@ -682,27 +691,6 @@ describe('ConfigService', () => {
 
       // Implementation sets individual keys
       expect(mockStore.set).toHaveBeenCalledWith('fontSize', 20);
-    });
-  });
-
-  // ===========================================================================
-  // Auto Approve Reads
-  // ===========================================================================
-  describe('autoApproveReads', () => {
-    it('should default to true', async () => {
-      await service.ensureInitialized();
-
-      const config = await service.getConfig();
-      expect(config.autoApproveReads).toBe(true);
-    });
-
-    it('should allow disabling auto approve', async () => {
-      await service.ensureInitialized();
-
-      await service.setConfig({ autoApproveReads: false });
-
-      const config = await service.getConfig();
-      expect(config.autoApproveReads).toBe(false);
     });
   });
 

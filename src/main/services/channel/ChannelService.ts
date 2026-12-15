@@ -148,7 +148,7 @@ export class ChannelService {
    *   (DiscussionSettings): what a session started for it runs. A channel
    *   session already running keeps what it started with, as it always has
    *   in this mode: they apply from the next session it starts. Its
-   *   sandbox, folders and edit mode are the exception: a session whose
+   *   sandbox, folders, edit mode and reading anywhere are the exception: a session whose
    *   differ from the discussion's is started again, resuming, so it is
    *   never less or more confined, nor asks less or more, than the
    *   discussion says.
@@ -168,11 +168,11 @@ export class ChannelService {
       const project = await this.configService.getProjectSandbox(workingDirectory);
       const sandbox = cliSandboxSettings(settings.sandboxed, app, project);
       const folders = this.channelFolders(workingDirectory, [...app.allowWrite, ...(project?.allowWrite ?? [])]);
-      const startKey = (s: { sandbox: unknown; folders: ChannelFolders; editWithoutAsking: boolean }) =>
-        JSON.stringify([s.sandbox, s.folders.additional, s.folders.allowed, s.editWithoutAsking]);
-      if (active?.session.isRunning && startKey(active.session) !== startKey({ sandbox, folders, editWithoutAsking: settings.editWithoutAsking })) {
+      const startKey = (s: { sandbox: unknown; folders: ChannelFolders; editWithoutAsking: boolean; readAnywhere: boolean }) =>
+        JSON.stringify([s.sandbox, s.folders.additional, s.folders.allowed, s.editWithoutAsking, s.readAnywhere]);
+      if (active?.session.isRunning && startKey(active.session) !== startKey({ sandbox, folders, ...settings })) {
         const resumeFrom = resumeSessionId ?? active.session.sessionId ?? undefined;
-        logger.info('Restarting channel session: its sandbox, folders or edit mode changed', {
+        logger.info('Restarting channel session: its sandbox, folders, edit mode or reading anywhere changed', {
           conversationId, sandboxed: settings.sandboxed, resumeFrom: resumeFrom?.slice(0, 20) ?? null,
         });
         await this.cleanupActiveSession(conversationId);
@@ -396,6 +396,7 @@ export class ChannelService {
       sandbox,
       folders,
       editWithoutAsking: settings.editWithoutAsking,
+      readAnywhere: settings.readAnywhere,
       resumeSessionId,
       onSessionId: (convId, sessionId) => {
         this.send(IPC_CHANNELS.CLAUDE_SESSION_ID, convId, sessionId);

@@ -24,7 +24,7 @@ describe('DEFAULT_CONFIG', () => {
     expect(DEFAULT_CONFIG.workingDirectory).toBe('');
     expect(DEFAULT_CONFIG.theme).toBe('system');
     expect(DEFAULT_CONFIG.fontSize).toBe(14);
-    expect(DEFAULT_CONFIG.autoApproveReads).toBe(true);
+    expect(DEFAULT_CONFIG.sandbox.readAnywhereByDefault).toBe(false);
   });
 
   it('should be a valid AppConfig', () => {

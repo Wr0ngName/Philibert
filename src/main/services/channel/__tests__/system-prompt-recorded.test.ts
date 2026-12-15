@@ -185,7 +185,7 @@ describe('a channel discussion whose session runs', () => {
 });
 
 describe("a channel discussion's sandbox", () => {
-  const SANDBOXED = { model: '', effortLevel: 'high', thinkingMode: 'auto', sandboxed: true, editWithoutAsking: false } as const;
+  const SANDBOXED = { model: '', effortLevel: 'high', thinkingMode: 'auto', sandboxed: true, editWithoutAsking: false, readAnywhere: false } as const;
   /** The sandbox a terminal was started under, from the settings file it was given. */
   const sandboxOf = (args: string[]) => JSON.parse(fs.readFileSync(args[args.indexOf('--settings') + 1], 'utf-8')).sandbox;
 
@@ -231,6 +231,19 @@ describe("a channel discussion's sandbox", () => {
     expect(terminals).toHaveLength(2);
     expect(terminals[0].killed).toBe(true);
     expect(terminals[1].args).toEqual(expect.arrayContaining(['--resume', 'sdk-1', '--permission-mode', 'acceptEdits']));
+  });
+
+  it('starts its terminal again, resuming, reading anywhere when the discussion switched to it', async () => {
+    await service.sendMessage(CONVERSATION, 'Hello', folder, undefined, undefined, SANDBOXED);
+    const permissionsOf = (args: string[]) => JSON.parse(fs.readFileSync(args[args.indexOf('--settings') + 1], 'utf-8')).permissions;
+    expect(permissionsOf(terminals[0].args)).toBeUndefined();
+
+    await service.sendMessage(CONVERSATION, 'Next', folder, 'sdk-1', undefined, { ...SANDBOXED, readAnywhere: true });
+
+    expect(terminals).toHaveLength(2);
+    expect(terminals[0].killed).toBe(true);
+    expect(terminals[1].args).toEqual(expect.arrayContaining(['--resume', 'sdk-1']));
+    expect(permissionsOf(terminals[1].args)).toEqual({ allow: ['Read'] });
   });
 
   it('does not start without its file protection hook', async () => {

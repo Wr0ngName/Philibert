@@ -55,6 +55,7 @@ import {
   stripDateSuffix,
 } from '../../shared/model-id';
 import { cliSandboxSettings, isNetworkRule, isNetworkRuleText } from '../../shared/sandbox';
+import { READ_ANYWHERE_RULES } from '../../shared/session-permissions';
 import type { SystemPromptChoice } from '../../shared/system-prompt';
 import {
   AgentInfo,
@@ -356,6 +357,8 @@ interface SessionInstance {
   sandboxed: boolean;
   /** Whether the session edits without asking (DiscussionSettings.editWithoutAsking): its permission mode. */
   editWithoutAsking: boolean;
+  /** Whether the session reads anywhere without asking (DiscussionSettings.readAnywhere): rules given by syncSessionGrants. */
+  readAnywhere: boolean;
   /**
    * The sandbox settings the CLI was started with (cliSandboxSettings) and
    * the folders it was given besides its own (additionalFolders), as JSON:
@@ -652,7 +655,8 @@ export class ClaudeCodeService {
 
   /**
    * Give the running session of a discussion its session grants as they now
-   * are: every allow rule in force, in the CLI's flag-settings layer.
+   * are: every allow rule in force, in the CLI's flag-settings layer — with
+   * the rules of reading anywhere while it does (READ_ANYWHERE_RULES).
    *
    * `applyFlagSettings({ permissions })` replaces the whole `permissions`
    * object of that layer, so the list sent is the whole list, and a rule left
@@ -672,6 +676,7 @@ export class ClaudeCodeService {
     const allow = [...new Set([
       ...this.sessionPermissionCache.allowRules(conversationId, session.sandboxed),
       ...session.savedRulesUntilRestart ?? [],
+      ...session.readAnywhere ? READ_ANYWHERE_RULES : [],
     ])];
     await session.query.applyFlagSettings({ permissions: { allow } });
     logger.info('Session grants given to the CLI', { conversationId, rules: allow.length, sandboxed: session.sandboxed });
@@ -686,6 +691,23 @@ export class ClaudeCodeService {
   async setEditWithoutAsking(conversationId: string, on: boolean): Promise<void> {
     const session = this.activeSessions.get(conversationId);
     if (session && session.editWithoutAsking !== on) await this.applyEditMode(conversationId, session, on);
+  }
+
+  /**
+   * Read anywhere without asking, or not, in a discussion's running session,
+   * now — while an approval waits too: its rules are given to the CLI or
+   * taken back (syncSessionGrants). With no session running, nothing to do:
+   * the next one starts in the discussion's setting.
+   */
+  async setReadAnywhere(conversationId: string, on: boolean): Promise<void> {
+    const session = this.activeSessions.get(conversationId);
+    if (session && session.readAnywhere !== on) await this.applyReadAnywhere(conversationId, session, on);
+  }
+
+  private async applyReadAnywhere(conversationId: string, session: SessionInstance, on: boolean): Promise<void> {
+    session.readAnywhere = on;
+    await this.syncSessionGrants(conversationId);
+    logger.info('Reading anywhere changed on the running session', { conversationId, readAnywhere: on });
   }
 
   private async applyEditMode(conversationId: string, session: SessionInstance, on: boolean): Promise<void> {
@@ -987,6 +1009,7 @@ export class ClaudeCodeService {
       thinkingMode: await this.configService.getThinkingMode(),
       sandboxed: (await this.configService.getSandboxPreferences()).enabledByDefault && await sandboxUsable(process.platform),
       editWithoutAsking: (await this.configService.getSandboxPreferences()).editWithoutAskingByDefault,
+      readAnywhere: (await this.configService.getSandboxPreferences()).readAnywhereByDefault,
     };
   }
 
@@ -1232,6 +1255,10 @@ export class ClaudeCodeService {
 
     if (session.editWithoutAsking !== settings.editWithoutAsking) {
       await this.applyEditMode(conversationId, session, settings.editWithoutAsking);
+    }
+
+    if (session.readAnywhere !== settings.readAnywhere) {
+      await this.applyReadAnywhere(conversationId, session, settings.readAnywhere);
     }
 
     if (session.thinkingMode !== settings.thinkingMode) {
@@ -1498,7 +1525,6 @@ export class ClaudeCodeService {
 
     // Create per-conversation permission manager
     const permissionManager = new PermissionManager(
-      this.configService,
       (action: PendingAction) => this.emitToolUse(conversationId, action),
       this.sessionPermissionCache,
       conversationId,
@@ -1895,6 +1921,7 @@ export class ClaudeCodeService {
         systemPrompt: systemPromptChoice,
         sandboxed: settings.sandboxed,
         editWithoutAsking: settings.editWithoutAsking,
+        readAnywhere: settings.readAnywhere,
         startKey,
       };
       this.activeSessions.set(conversationId, session);
@@ -1959,7 +1986,7 @@ export class ClaudeCodeService {
       // The session's allow rules, before its first message, so its first
       // tool call already has them. Measured: the CLI answers this control
       // request before any user message has been pushed.
-      if (this.sessionPermissionCache.allowRules(conversationId, session.sandboxed).length > 0) {
+      if (session.readAnywhere || this.sessionPermissionCache.allowRules(conversationId, session.sandboxed).length > 0) {
         try {
           await this.syncSessionGrants(conversationId);
         } catch (error) {

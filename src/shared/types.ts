@@ -1016,6 +1016,14 @@ export interface DiscussionSettings {
    * starts with.
    */
   editWithoutAsking: boolean;
+  /**
+   * Whether Claude reads any file on this computer without asking. Inside
+   * the folders it may change, Claude Code reads without asking anyway; off,
+   * a read anywhere else asks. Given to the CLI as allow rules
+   * (READ_ANYWHERE_RULES). The app's `sandbox.readAnywhereByDefault` is what
+   * a new discussion starts with.
+   */
+  readAnywhere: boolean;
 }
 
 /**
@@ -1088,8 +1096,6 @@ export interface AppConfig {
   fontSize: number;
   /** Line height for the chat interface (unitless multiplier) */
   lineHeight: number;
-  /** Whether to automatically approve read-file actions */
-  autoApproveReads: boolean;
   /** Log level for application logging */
   logLevel: LogLevel;
   /** Selected Claude model (empty means SDK default) */
@@ -1200,7 +1206,6 @@ export const DEFAULT_CONFIG: AppConfig = {
   theme: 'system',
   fontSize: 14,
   lineHeight: 1.6,
-  autoApproveReads: true,
   logLevel: 'warn',
   selectedModel: '', // Empty means use SDK default
   hasCompletedInitialSetup: false,
@@ -1292,6 +1297,8 @@ export interface Conversation {
   sandboxed?: boolean;
   /** Whether it edits without asking (DiscussionSettings.editWithoutAsking); absent likewise. */
   editWithoutAsking?: boolean;
+  /** Whether it reads anywhere without asking (DiscussionSettings.readAnywhere); absent likewise. */
+  readAnywhere?: boolean;
   /**
    * Execution mode this conversation was started in. The SDK and channel CLI
    * keep separate session stores, so a conversation started in one mode can't
@@ -1427,6 +1434,7 @@ export interface ConversationUpdate {
   thinkingMode?: ThinkingMode;
   sandboxed?: boolean;
   editWithoutAsking?: boolean;
+  readAnywhere?: boolean;
   executionMode?: ExecutionMode;
   lastSessionUsage?: SessionUsage;
   lastReceivedAt?: number;
@@ -2512,6 +2520,7 @@ export const IPC_CHANNELS = {
   CLAUDE_PERMISSION_MODE: 'claude:permission-mode',
   /** Renderer → main: edit without asking, or not, in a discussion's running session, now. */
   CLAUDE_SET_EDIT_WITHOUT_ASKING: 'claude:set-edit-without-asking',
+  CLAUDE_SET_READ_ANYWHERE: 'claude:set-read-anywhere',
   /**
    * Main → renderer: a permissions change waits to be applied to a
    * discussion's session (what runs there, that applying would stop), or

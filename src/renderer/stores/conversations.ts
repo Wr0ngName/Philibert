@@ -78,6 +78,7 @@ export const useConversationsStore = defineStore('conversations', () => {
       thinkingMode: settings.thinkingMode,
       sandboxed: settings.sandbox.enabledByDefault,
       editWithoutAsking: settings.sandbox.editWithoutAskingByDefault,
+      readAnywhere: settings.sandbox.readAnywhereByDefault,
     };
   }
 
@@ -90,6 +91,7 @@ export const useConversationsStore = defineStore('conversations', () => {
       thinkingMode: conversation.thinkingMode ?? app.thinkingMode,
       sandboxed: conversation.sandboxed ?? app.sandboxed,
       editWithoutAsking: conversation.editWithoutAsking ?? app.editWithoutAsking,
+      readAnywhere: conversation.readAnywhere ?? app.readAnywhere,
     };
   }
 
@@ -1925,6 +1927,12 @@ export const useConversationsStore = defineStore('conversations', () => {
       if (change.editWithoutAsking !== undefined) {
         await window.electron.claude.setEditWithoutAsking(id, change.editWithoutAsking).catch((err: unknown) => {
           logger.warn('Failed to change the edit mode of the running session', { id, error: err });
+        });
+      }
+      // Reading anywhere likewise.
+      if (change.readAnywhere !== undefined) {
+        await window.electron.claude.setReadAnywhere(id, change.readAnywhere).catch((err: unknown) => {
+          logger.warn('Failed to change reading anywhere in the running session', { id, error: err });
         });
       }
       // A sandbox switched reaches the running session now: it starts again

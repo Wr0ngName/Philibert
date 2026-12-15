@@ -68,7 +68,6 @@ describe('Config IPC handlers', () => {
     workingDirectory: '/home/user/project',
     theme: 'system' as const,
     fontSize: 14,
-    autoApproveReads: true,
   };
 
   beforeEach(() => {
@@ -221,7 +220,7 @@ describe('Config IPC handlers', () => {
       const update = {
         theme: 'light' as const,
         fontSize: 16,
-        autoApproveReads: false,
+        lineHeight: 1.8,
       };
 
       await handler({}, update);

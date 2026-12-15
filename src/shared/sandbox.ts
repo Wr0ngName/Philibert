@@ -31,6 +31,12 @@ export interface SandboxPreferences {
    * discussion's does not change this.
    */
   editWithoutAskingByDefault: boolean;
+  /**
+   * Whether a new discussion reads any file on this computer without asking
+   * (DiscussionSettings.readAnywhere). Changing one discussion's does not
+   * change this.
+   */
+  readAnywhereByDefault: boolean;
   /** Hosts sandboxed commands may reach without asking (`example.com`, `*.npmjs.org`). */
   allowedDomains: string[];
   /**
@@ -48,7 +54,7 @@ export interface SandboxPreferences {
  * runs the commands unsandboxed in its place (failIfUnavailable).
  */
 export function defaultSandboxPreferences(): SandboxPreferences {
-  return { enabledByDefault: true, editWithoutAskingByDefault: false, allowedDomains: [], allowWrite: [] };
+  return { enabledByDefault: true, editWithoutAskingByDefault: false, readAnywhereByDefault: false, allowedDomains: [], allowWrite: [] };
 }
 
 /**
@@ -110,6 +116,7 @@ export function cleanSandboxPreferences(preferences: SandboxPreferences): Sandbo
   return {
     enabledByDefault: preferences.enabledByDefault === true,
     editWithoutAskingByDefault: preferences.editWithoutAskingByDefault === true,
+    readAnywhereByDefault: preferences.readAnywhereByDefault === true,
     ...cleanSandboxLists(preferences),
   };
 }

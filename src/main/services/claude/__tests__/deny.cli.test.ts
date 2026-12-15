@@ -22,7 +22,6 @@ import { query, type SDKResultMessage, type SDKUserMessage } from '@anthropic-ai
 import { afterAll, beforeAll, expect, it, vi } from 'vitest';
 
 import type { PendingAction } from '../../../../shared/types';
-import type ConfigService from '../../ConfigService';
 import {
   BUNDLED_CLI, cliEnvironment, startFakeAnthropic, type FakeAnthropic,
 } from '../../__tests__/support/fake-anthropic';
@@ -63,10 +62,9 @@ afterAll(async () => {
 async function denyOnce(run: string, reason?: string) {
   const env = cliEnvironment(root, run, api.baseUrl);
   const work = path.join(env.HOME, 'work');
-  const config = { getConfig: async () => ({ autoApproveReads: false }) } as unknown as ConfigService;
   const asked: PendingAction[] = [];
   // Deny as the card's button does: once the ask is shown, never inside showing it.
-  const manager: PermissionManager = new PermissionManager(config, (action) => {
+  const manager: PermissionManager = new PermissionManager((action) => {
     asked.push(action);
     setImmediate(() => {
       void manager.handleActionResponse({ conversationId: 'conv-deny', actionId: action.id, approved: false, denyMessage: reason });

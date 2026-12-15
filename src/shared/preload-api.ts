@@ -248,6 +248,8 @@ export interface ElectronAPI {
     onSessionSchedules: (callback: (conversationId: string, schedules: SessionSchedule[]) => void) => () => void;
     /** Edit without asking, or not, in a discussion's running session, now (DiscussionSettings.editWithoutAsking) */
     setEditWithoutAsking: (conversationId: string, on: boolean) => Promise<void>;
+    /** Read anywhere without asking, or not, in a discussion's running session, now (DiscussionSettings.readAnywhere) */
+    setReadAnywhere: (conversationId: string, on: boolean) => Promise<void>;
     /** Listen for the permission mode Claude Code reports a discussion's session runs in */
     onPermissionMode: (callback: (conversationId: string, mode: string) => void) => () => void;
     /**

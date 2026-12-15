@@ -5,9 +5,12 @@
  * At the top, how the discussion runs, each a switch: its sandbox — whether
  * its shell commands are confined to the folders Claude may change
  * (DiscussionSettings.sandboxed) — and its edit mode — whether Claude edits
- * there without asking (DiscussionSettings.editWithoutAsking). The shield's
- * colour says both at a glance (shieldState), and it pulses when either
- * changes.
+ * there without asking (DiscussionSettings.editWithoutAsking) — and whether
+ * it reads any file on the computer without asking
+ * (DiscussionSettings.readAnywhere). The shield's colour says how far
+ * changes go unasked at a glance (shieldState), and it pulses when that
+ * changes: a read changes nothing, so reading anywhere is said by its own
+ * switch's line, not by the colour.
  *
  * Below, the permissions in force, each in the approval card's sentence for
  * it (@shared/grant-label): the discussion's own (held in the main process)
@@ -145,6 +148,18 @@ async function setEditWithoutAsking(value: boolean): Promise<void> {
     await conversationsStore.setCurrentSettings({ editWithoutAsking: value });
   } catch (err) {
     logger.error('Failed to change the discussion edit mode', { error: err });
+  }
+}
+
+/** Whether the discussion reads any file without asking (DiscussionSettings.readAnywhere). */
+const readAnywhere = computed(() => conversationsStore.currentSettings.readAnywhere);
+
+/** Read anywhere without asking, or not: at once, in a running session too. */
+async function setReadAnywhere(value: boolean): Promise<void> {
+  try {
+    await conversationsStore.setCurrentSettings({ readAnywhere: value });
+  } catch (err) {
+    logger.error('Failed to change reading anywhere', { error: err });
   }
 }
 
@@ -543,6 +558,24 @@ onUnmounted(() => {
             {{ otherMode === 'plan'
               ? 'Claude Code is planning: it changes nothing until you approve its plan.'
               : `Claude Code runs in its ${otherMode} mode.` }}
+          </p>
+          <!-- What it reads without asking, right under what it edits -->
+          <div class="flex items-center justify-between gap-2 mt-3">
+            <span class="text-sm font-medium text-surface-800 dark:text-surface-200">Read anywhere without asking</span>
+            <ToggleSwitch
+              :model-value="readAnywhere"
+              label="Read anywhere without asking"
+              data-testid="read-toggle"
+              @update:model-value="setReadAnywhere"
+            />
+          </div>
+          <p
+            :class="['text-xs mt-1', readAnywhere ? 'text-amber-700 dark:text-amber-300' : 'text-surface-500 dark:text-surface-400']"
+            data-testid="read-summary"
+          >
+            {{ readAnywhere
+              ? 'Any file on this computer: read unasked.'
+              : 'Reads outside the allowed folders ask.' }}
           </p>
         </div>
 

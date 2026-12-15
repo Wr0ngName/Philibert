@@ -40,7 +40,6 @@ interface StoredConfig {
   theme: 'light' | 'dark' | 'system';
   fontSize: number;
   lineHeight: number;
-  autoApproveReads: boolean;
   logLevel: LogLevel;
   selectedModel: string;
   enableNotifications: boolean;
@@ -120,7 +119,6 @@ export class ConfigService {
           theme: 'system',
           fontSize: 14,
           lineHeight: 1.6,
-          autoApproveReads: true,
           logLevel: 'warn',
           selectedModel: '',
           enableNotifications: true,
@@ -219,6 +217,9 @@ export class ConfigService {
       editWithoutAskingByDefault: typeof s.editWithoutAskingByDefault === 'boolean'
         ? s.editWithoutAskingByDefault
         : fallback.editWithoutAskingByDefault,
+      readAnywhereByDefault: typeof s.readAnywhereByDefault === 'boolean'
+        ? s.readAnywhereByDefault
+        : fallback.readAnywhereByDefault,
       allowedDomains: list(s.allowedDomains, fallback.allowedDomains),
       allowWrite: list(s.allowWrite, fallback.allowWrite),
     });

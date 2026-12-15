@@ -23,7 +23,7 @@ import logger from '../utils/logger';
 /** A discussion's own settings, as a send carries them: every field there and known. */
 function validateDiscussionSettings(settings: unknown): asserts settings is DiscussionSettings {
   validateObject(settings, 'Discussion settings');
-  const { model, effortLevel, thinkingMode, sandboxed, editWithoutAsking } = settings as Record<string, unknown>;
+  const { model, effortLevel, thinkingMode, sandboxed, editWithoutAsking, readAnywhere } = settings as Record<string, unknown>;
   validateString(model, 'Model', { allowEmpty: true });
   if (!isEffortLevel(effortLevel)) {
     throw new ValidationError(`Unknown effort level: ${String(effortLevel)}`, 'effortLevel', ERROR_CODES.VALIDATION_TYPE_MISMATCH);
@@ -33,6 +33,7 @@ function validateDiscussionSettings(settings: unknown): asserts settings is Disc
   }
   validateBoolean(sandboxed, 'Sandboxed');
   validateBoolean(editWithoutAsking, 'Edit without asking');
+  validateBoolean(readAnywhere, 'Read anywhere without asking');
 }
 
 /**
@@ -524,6 +525,19 @@ export function setupClaudeIPC(claudeService: ClaudeCodeService): void {
     } catch (error) {
       logger.error('Failed to change the edit mode', { error, conversationId, on });
       throw new IpcError(formatErrorMessage('Failed to change the edit mode', error), IPC_CHANNELS.CLAUDE_SET_EDIT_WITHOUT_ASKING, ERROR_CODES.CLAUDE_PERMISSION_FAILED, error);
+    }
+  });
+
+  // Read anywhere without asking, or not, in a discussion's running session, now
+  ipcMain.handle(IPC_CHANNELS.CLAUDE_SET_READ_ANYWHERE, async (_event, conversationId: string, on: boolean) => {
+    try {
+      ensureService(claudeService, 'ClaudeCodeService');
+      validateString(conversationId, 'Conversation ID');
+      validateBoolean(on, 'Read anywhere without asking');
+      await claudeService.setReadAnywhere(conversationId, on);
+    } catch (error) {
+      logger.error('Failed to change reading anywhere', { error, conversationId, on });
+      throw new IpcError(formatErrorMessage('Failed to change reading anywhere', error), IPC_CHANNELS.CLAUDE_SET_READ_ANYWHERE, ERROR_CODES.CLAUDE_PERMISSION_FAILED, error);
     }
   });
 

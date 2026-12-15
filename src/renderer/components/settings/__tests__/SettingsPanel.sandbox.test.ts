@@ -43,7 +43,7 @@ beforeEach(() => {
   fakeElectron({ config: configApi });
   useSettingsStore().config = {
     ...DEFAULT_CONFIG, advancedSettings: true,
-    sandbox: { enabledByDefault: true, editWithoutAskingByDefault: false, allowedDomains: ['example.com'], allowWrite: ['~/.npm'] },
+    sandbox: { enabledByDefault: true, editWithoutAskingByDefault: false, readAnywhereByDefault: false, allowedDomains: ['example.com'], allowWrite: ['~/.npm'] },
   };
 });
 
@@ -73,6 +73,17 @@ describe('the shell sandbox in Settings', () => {
     expect(configApi.set).toHaveBeenCalledWith({ sandbox: expect.objectContaining({ enabledByDefault: true, editWithoutAskingByDefault: true }) });
   });
 
+  it('saves "read anywhere without asking" for new discussions, off until switched on', async () => {
+    wrapper = mountSettings();
+    await flushPromises();
+    expect(wrapper.get('[data-testid="read-default-toggle"]').attributes('aria-checked')).toBe('false');
+
+    await wrapper.get('[data-testid="read-default-toggle"]').trigger('click');
+    await click(wrapper, 'Save Changes');
+
+    expect(configApi.set).toHaveBeenCalledWith({ sandbox: expect.objectContaining({ editWithoutAskingByDefault: false, readAnywhereByDefault: true }) });
+  });
+
   it('saves the default and the lists, leaving out what the sandbox would not take', async () => {
     wrapper = mountSettings();
     await flushPromises();
@@ -85,7 +96,7 @@ describe('the shell sandbox in Settings', () => {
     await click(wrapper, 'Save Changes');
 
     expect(configApi.set).toHaveBeenCalledWith({
-      sandbox: { enabledByDefault: false, editWithoutAskingByDefault: false, allowedDomains: ['example.com', '*.npmjs.org'], allowWrite: ['~/.npm', '/srv/cache'] },
+      sandbox: { enabledByDefault: false, editWithoutAskingByDefault: false, readAnywhereByDefault: false, allowedDomains: ['example.com', '*.npmjs.org'], allowWrite: ['~/.npm', '/srv/cache'] },
     });
   });
 
