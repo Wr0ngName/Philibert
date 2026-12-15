@@ -109,6 +109,18 @@ describe('PermissionManager', () => {
       });
     }
 
+    it('names the tool_use block it asks about, for the discussion to find the call\'s row', async () => {
+      const canUseTool = permissionManager.createCanUseToolCallback();
+      canUseTool('Bash', { command: 'touch denied-file' }, {
+        signal: new AbortController().signal,
+        toolUseID: 'toolu_touch',
+        requestId: 'test-request-id',
+      });
+      await new Promise(resolve => setImmediate(resolve));
+
+      expect(capturedAction?.toolUseBlockId).toBe('toolu_touch');
+    });
+
     it('should create session-scoped label for session destination', async () => {
       const canUseTool = permissionManager.createCanUseToolCallback();
       const signal = new AbortController().signal;
@@ -1757,6 +1769,7 @@ describe('PermissionManager', () => {
 
       expect(capturedAction).not.toBeNull();
       expect(capturedAction!.type).toBe('ask-user-question');
+      expect(capturedAction!.toolUseBlockId).toBe('tu-1');
       const action = capturedAction as PendingAction & { details: { questions: unknown[]; truncated: boolean } };
       expect(action.details.truncated).toBe(false);
       expect(action.details.questions).toHaveLength(1);

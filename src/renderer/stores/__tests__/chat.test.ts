@@ -796,6 +796,7 @@ describe('useChatStore', () => {
 
       store.enrichToolUseFromPermission(TEST_CONV_ID, {
         id: ACTION_ID,
+        toolUseBlockId: TOOL_USE_ID,
         type: 'ask-user-question',
         toolName: 'AskUserQuestion',
         description: 'q?',
@@ -817,7 +818,7 @@ describe('useChatStore', () => {
       expect(toolUseMessages[0].toolUse?.status).toBe('pending');
     });
 
-    it('pairs canUseTool calls with their corresponding tool_use blocks in FIFO order for parallel Bash', () => {
+    it('pairs each ask with the tool_use block it names, whatever order the asks come in, for parallel Bash', () => {
       const captures = [
         { toolUseBlockId: 'toolu_b1', description: 'Run cmd 1', input: { command: 'echo 1' } },
         { toolUseBlockId: 'toolu_b2', description: 'Run cmd 2', input: { command: 'echo 2' } },
@@ -828,9 +829,10 @@ describe('useChatStore', () => {
       }
 
       const actionIds = ['action_b1', 'action_b2', 'action_b3'];
-      for (let i = 0; i < captures.length; i++) {
+      for (const i of [2, 0, 1]) {
         store.enrichToolUseFromPermission(TEST_CONV_ID, createBashAction({
           id: actionIds[i],
+          toolUseBlockId: captures[i].toolUseBlockId,
           input: captures[i].input,
           description: captures[i].description,
         }));
@@ -838,7 +840,7 @@ describe('useChatStore', () => {
 
       const toolUseMessages = store.messages.filter(m => m.toolUse?.toolName === 'Bash');
       expect(toolUseMessages).toHaveLength(3);
-      // FIFO pairing: capture[i] ↔ action[i]
+      // Paired by id: capture[i] ↔ action[i]
       expect(toolUseMessages[0].toolUse?.toolUseBlockId).toBe('toolu_b1');
       expect(toolUseMessages[0].toolUse?.actionId).toBe('action_b1');
       expect(toolUseMessages[1].toolUse?.toolUseBlockId).toBe('toolu_b2');

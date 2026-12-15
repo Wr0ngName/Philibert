@@ -713,6 +713,13 @@ interface BaseAction {
   /** Context about why this permission was requested */
   permissionContext?: PermissionContext;
   /**
+   * The tool_use block this ask is about (the SDK's `toolUseID`): the one
+   * call in the discussion whose row the ask belongs to. Absent where the
+   * asker does not say (channel mode's terminal prompt). A sandbox network
+   * ask carries an id of its own, matching no call.
+   */
+  toolUseBlockId?: string;
+  /**
    * The CLI asked that this be allowed once at most, with no "don't ask
    * again" choice: the rule it would write grants more than this action
    * (the SDK's `suppressAlwaysAllowRule`).

@@ -51,6 +51,7 @@ import { IPC_CHANNELS } from '../../../../shared/types';
 import { TIMED_OUT_CARD_MS, useClaudeChat } from '../../../composables/useClaudeChat';
 import { useChatStore } from '../../../stores/chat';
 import { useConversationsStore } from '../../../stores/conversations';
+import ToolUseMessage from '../ToolUseMessage.vue';
 
 import '../../../../preload/preload';
 
@@ -60,9 +61,11 @@ function emitIpc(channel: string, ...args: unknown[]) {
 
 const CONV = 'conv-network';
 
+let chatApi: ReturnType<typeof useClaudeChat> | null = null;
+
 const Host = defineComponent({
   setup() {
-    useClaudeChat();
+    chatApi = useClaudeChat();
     return () => h('div');
   },
 });
@@ -128,5 +131,53 @@ describe('a permissions change waiting to be applied to the session', () => {
 
     emitIpc(IPC_CHANNELS.CLAUDE_PERMISSIONS_PENDING, CONV, null);
     expect(chat.permissionsPending).toBeNull();
+  });
+});
+
+describe('a call denied after an earlier call of the same tool ran unasked', () => {
+  const capture = (id: string, command: string) => ({
+    toolUseBlockId: id, toolName: 'Bash', description: `Run ${command}`, input: { command },
+  });
+  const bashAsk = (id: string, toolUseBlockId: string, command: string) => ({
+    id, toolUseBlockId, type: 'bash-command', toolName: 'Bash', description: `Run command: ${command}`,
+    input: { command }, status: 'pending', timestamp: 0, details: { command, workingDirectory: '' },
+  });
+  /** What the call's row says, as the discussion draws it. */
+  const shownStatus = (toolUseBlockId: string): string => {
+    const row = useChatStore().messages.find((m) => m.toolUse?.toolUseBlockId === toolUseBlockId);
+    if (!row?.toolUse) throw new Error(`no row for ${toolUseBlockId}`);
+    return mount(ToolUseMessage, { props: { toolUse: row.toolUse, timestamp: row.timestamp } }).text();
+  };
+
+  it('has the denied call read Rejected once its result is in, and leaves the earlier one Done', async () => {
+    // The sequence the app was seen to get wrong: `echo hi` ran without an
+    // ask, then `touch` was asked about and denied. The ask went to the
+    // echo row — the oldest Bash row with no ask of its own — so Deny
+    // marked echo "Rejected", and touch's result then showed it "Done".
+    emitIpc(IPC_CHANNELS.CLAUDE_TOOL_CAPTURE, CONV, capture('toolu_echo', 'echo hi'));
+    emitIpc(IPC_CHANNELS.CLAUDE_TOOL_RESULT, CONV, { toolUseBlockId: 'toolu_echo', outputFile: '/out/echo' });
+    emitIpc(IPC_CHANNELS.CLAUDE_TOOL_CAPTURE, CONV, capture('toolu_touch', 'touch denied-file'));
+    emitIpc(IPC_CHANNELS.CLAUDE_TOOL_USE, CONV, bashAsk('act-touch', 'toolu_touch', 'touch denied-file'));
+    await nextTick();
+
+    await chatApi!.rejectAction('act-touch');
+    // Claude Code answers a denied call with a result, as for any other.
+    emitIpc(IPC_CHANNELS.CLAUDE_TOOL_RESULT, CONV, { toolUseBlockId: 'toolu_touch', outputFile: '/out/touch' });
+    await nextTick();
+
+    expect(shownStatus('toolu_touch')).toContain('Rejected');
+    expect(shownStatus('toolu_touch')).not.toContain('Done');
+    expect(shownStatus('toolu_echo')).toContain('Done');
+    expect(useChatStore().messages.filter((m) => m.toolUse)).toHaveLength(2);
+  });
+
+  it('gives an ask that arrives before its call is captured one row, not two', async () => {
+    emitIpc(IPC_CHANNELS.CLAUDE_TOOL_USE, CONV, bashAsk('act-early', 'toolu_early', 'touch x'));
+    emitIpc(IPC_CHANNELS.CLAUDE_TOOL_CAPTURE, CONV, capture('toolu_early', 'touch x'));
+    await nextTick();
+
+    const rows = useChatStore().messages.filter((m) => m.toolUse);
+    expect(rows.map((m) => [m.toolUse!.actionId, m.toolUse!.toolUseBlockId, m.toolUse!.status]))
+      .toEqual([['act-early', 'toolu_early', 'pending']]);
   });
 });

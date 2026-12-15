@@ -1828,6 +1828,7 @@ export const useChatStore = defineStore('chat', () => {
         description: action.description,
         status: 'pending',
         input: action.input,
+        ...(action.toolUseBlockId ? { toolUseBlockId: action.toolUseBlockId } : {}),
       },
     };
     addMessageTo(conversationId, sink, message);
@@ -1987,6 +1988,19 @@ export const useChatStore = defineStore('chat', () => {
 
     handleTaskListCapture(conversationId, capture);
 
+    // The call's ask came first and made its row (enrichToolUseFromPermission):
+    // that row is the call's, with its ask's actionId and status — completed
+    // here, not doubled.
+    const asked = sink.find((m) => m.toolUse?.toolUseBlockId === capture.toolUseBlockId);
+    if (asked?.toolUse) {
+      asked.toolUse = {
+        ...asked.toolUse,
+        input: capture.input,
+        ...(capture.parentToolUseId && { parentToolUseId: capture.parentToolUseId }),
+      };
+      return;
+    }
+
     const message: ChatMessage = {
       id: generateId(ID_PREFIXES.MESSAGE),
       role: 'assistant',
@@ -2042,42 +2056,36 @@ export const useChatStore = defineStore('chat', () => {
   }
 
   /**
-   * Enrich an existing capture-created ToolUseMessage with the real actionId
-   * from a permission prompt. Falls back to creating a new message if no capture match.
+   * Give the row of the call an ask is about its actionId, for the ask's
+   * answer to reach that row: matched by the call's tool_use id, which the
+   * ask carries (PendingAction.toolUseBlockId). An ask that matches no row —
+   * a sandbox network ask, a channel-mode one, a call not captured yet — gets
+   * a row of its own.
    *
-   * Matching strategy: oldest capture-created entry of the same toolName that
-   * has not yet been enriched (actionId still equals toolUseBlockId). We do NOT
-   * compare input JSON — equivalent objects can serialize differently after
-   * IPC because key order isn't preserved across structuredClone for deeply
-   * nested payloads (real-world repro: AskUserQuestion's questions[].options[]
-   * would mismatch, the fallback fired, and a duplicate inline indicator was
-   * created — one from auto-capture, one from permission). The SDK pairs each
-   * tool_use block with one canUseTool call in FIFO order, so the oldest
-   * unenriched capture of this toolName is this call.
+   * It used to take the oldest row of the same tool that had no actionId yet,
+   * on the belief that asks come in the order of the calls. But a call that
+   * needed no approval never gets an actionId, so it stayed first in line:
+   * the next ask for that tool went to it, long finished, and the call asked
+   * about kept no actionId — its Deny marked the old row "Rejected", and its
+   * result then showed the denied call as "Done".
    */
   function enrichToolUseFromPermission(conversationId: string, action: PendingAction): void {
     const sink = messageSink(conversationId);
     if (!sink) return;
 
-    for (let i = 0; i < sink.length; i++) {
-      const msg = sink[i];
-      if (
-        msg.toolUse &&
-        msg.toolUse.toolUseBlockId &&
-        msg.toolUse.actionId === msg.toolUse.toolUseBlockId &&
-        msg.toolUse.toolName === action.toolName
-      ) {
-        msg.toolUse = {
-          ...msg.toolUse,
-          actionId: action.id,
-          description: action.description || msg.toolUse.description,
-          status: 'pending',
-        };
-        return;
-      }
+    const msg = action.toolUseBlockId
+      ? sink.find((m) => m.toolUse?.toolUseBlockId === action.toolUseBlockId)
+      : undefined;
+    if (msg?.toolUse) {
+      msg.toolUse = {
+        ...msg.toolUse,
+        actionId: action.id,
+        description: action.description || msg.toolUse.description,
+        status: 'pending',
+      };
+      return;
     }
 
-    // No capture match found — create a new message (fallback)
     addToolUseMessage(conversationId, action);
   }
 

@@ -277,7 +277,7 @@ export class PermissionManager {
       // inject the answer back via a `[User answered AskUserQuestion]:`
       // user message (CLI convention).
       if (toolName === ASK_USER_QUESTION_TOOL) {
-        return this.handleAskUserQuestionRequest(actionId, input, options.signal);
+        return this.handleAskUserQuestionRequest(actionId, options.toolUseID, input, options.signal);
       }
 
       // Auto-approve read operations if configured — but not an ask only the
@@ -342,6 +342,7 @@ export class PermissionManager {
       const created = this.createPendingAction(actionId, toolName, input, permissionInfo, permissionContext);
       const action = created && {
         ...created,
+        toolUseBlockId: options.toolUseID,
         ...(onceOnly ? { onceOnly: true } : {}),
         ...(isShell ? { shell: { sandboxed, ...(escapeRefused ? { escapeRefused: true } : {}) } } : {}),
         ...(networkHost ? { networkHost, description: `Network access: ${networkHost}` } : {}),
@@ -410,6 +411,7 @@ export class PermissionManager {
    */
   private handleAskUserQuestionRequest(
     actionId: string,
+    toolUseBlockId: string,
     input: Record<string, unknown>,
     signal: AbortSignal,
   ): Promise<PermissionResult> {
@@ -431,6 +433,7 @@ export class PermissionManager {
 
     const action: AskUserQuestionAction = {
       id: actionId,
+      toolUseBlockId,
       type: 'ask-user-question',
       toolName: ASK_USER_QUESTION_TOOL,
       input,
