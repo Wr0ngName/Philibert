@@ -712,80 +712,86 @@ function cancel() {
     :default-size="SETTINGS_DIALOG_SIZE"
     @close="cancel"
   >
+    <!-- Two columns, each scrolling on its own: a long list of projects
+         scrolls the list, never the page beside it. -->
     <div class="flex h-full min-h-0 gap-6">
-      <div
-        role="tablist"
-        aria-label="Settings"
-        aria-orientation="vertical"
-        class="settings-nav w-44 shrink-0 flex flex-col gap-1"
-      >
+      <div class="settings-nav w-44 shrink-0 flex flex-col min-h-0">
         <div
-          class="settings-nav-heading"
-          aria-hidden="true"
+          role="tablist"
+          aria-label="Settings"
+          aria-orientation="vertical"
+          class="settings-nav-list flex-1 min-h-0 overflow-y-auto flex flex-col gap-1"
+          data-testid="settings-nav-list"
         >
-          General
-        </div>
-        <button
-          v-for="entry in generalEntries"
-          :id="entry.id"
-          :key="entry.id"
-          type="button"
-          role="tab"
-          :aria-selected="isSelected(entry)"
-          :aria-controls="pageId(entry.tab)"
-          :tabindex="isSelected(entry) ? 0 : -1"
-          :class="entryClasses(entry)"
-          @click="showEntry(entry)"
-          @keydown="onTabKeydown"
-        >
-          {{ entry.label }}
-        </button>
+          <div
+            class="settings-nav-heading"
+            aria-hidden="true"
+          >
+            General
+          </div>
+          <button
+            v-for="entry in generalEntries"
+            :id="entry.id"
+            :key="entry.id"
+            type="button"
+            role="tab"
+            :aria-selected="isSelected(entry)"
+            :aria-controls="pageId(entry.tab)"
+            :tabindex="isSelected(entry) ? 0 : -1"
+            :class="entryClasses(entry)"
+            @click="showEntry(entry)"
+            @keydown="onTabKeydown"
+          >
+            {{ entry.label }}
+          </button>
 
-        <!-- Apart, under their own heading: settings of one project, not of the app. -->
-        <div
-          class="settings-nav-separator"
-          aria-hidden="true"
-        />
-        <div
-          class="settings-nav-heading"
-          aria-hidden="true"
-        >
-          Projects
-        </div>
-        <button
-          v-for="entry in projectEntries"
-          :id="entry.id"
-          :key="entry.id"
-          type="button"
-          role="tab"
-          :aria-label="isCurrentProject(entry) ? `${entry.label} (current project)` : entry.label"
-          :aria-selected="isSelected(entry)"
-          :aria-controls="pageId('project')"
-          :tabindex="isSelected(entry) ? 0 : -1"
-          :title="entry.dir ?? undefined"
-          :class="[entryClasses(entry), 'settings-project-entry flex items-start gap-2']"
-          @click="showEntry(entry)"
-          @keydown="onTabKeydown"
-        >
-          <Icon
-            name="folder"
-            size="sm"
-            class="shrink-0 mt-0.5"
+          <!-- Apart, under their own heading: settings of one project, not of the app. -->
+          <div
+            class="settings-nav-separator"
+            aria-hidden="true"
           />
-          <!-- The name in full, wrapping rather than cut; the current one says so under it. -->
-          <span class="min-w-0">
-            <span class="settings-project-name">{{ entry.label }}</span>
-            <span
-              v-if="isCurrentProject(entry)"
-              class="settings-project-current"
-              aria-hidden="true"
-            >Current project</span>
-          </span>
-        </button>
+          <div
+            class="settings-nav-heading"
+            aria-hidden="true"
+          >
+            Projects
+          </div>
+          <button
+            v-for="entry in projectEntries"
+            :id="entry.id"
+            :key="entry.id"
+            type="button"
+            role="tab"
+            :aria-label="isCurrentProject(entry) ? `${entry.label} (current project)` : entry.label"
+            :aria-selected="isSelected(entry)"
+            :aria-controls="pageId('project')"
+            :tabindex="isSelected(entry) ? 0 : -1"
+            :title="entry.dir ?? undefined"
+            :class="[entryClasses(entry), 'settings-project-entry flex items-start gap-2']"
+            @click="showEntry(entry)"
+            @keydown="onTabKeydown"
+          >
+            <Icon
+              name="folder"
+              size="sm"
+              class="shrink-0 mt-0.5"
+            />
+            <!-- The name in full, wrapping rather than cut; the current one says so under it. -->
+            <span class="min-w-0">
+              <span class="settings-project-name">{{ entry.label }}</span>
+              <span
+                v-if="isCurrentProject(entry)"
+                class="settings-project-current"
+                aria-hidden="true"
+              >Current project</span>
+            </span>
+          </button>
+        </div>
 
         <!-- What most people never need to change, shown on demand. Applied at
-             once: it shows settings rather than being one. -->
-        <div class="settings-advanced-switch mt-auto pt-3 border-t border-surface-200 dark:border-surface-700 flex items-center gap-2 px-3">
+             once: it shows settings rather than being one. Under the list,
+             never scrolled away with it. -->
+        <div class="settings-advanced-switch shrink-0 mt-3 pt-3 border-t border-surface-200 dark:border-surface-700 flex items-center gap-2 px-3">
           <span class="text-sm text-surface-600 dark:text-surface-400 whitespace-nowrap">Advanced</span>
           <!-- Hidden, still in force: how many, named on hover — one line. -->
           <span
