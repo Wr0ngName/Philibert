@@ -93,16 +93,20 @@ function askedWrite(request) {
 }
 
 /**
- * The text blocks of the message just sent, if it is the user's. Null once
- * the last message carries a call's result.
+ * The text blocks of the message just sent, if it is the user's: those after
+ * any call's result it carries. A message sent after a turn stopped with an
+ * ask open comes in one with the refused call's result and the CLI's
+ * "[Request interrupted by user for tool use]" (CLI 2.1.332); a result with
+ * no text after it is a call answered, nothing asked.
  */
 function lastAskedBlocks(request) {
   // The CLI may follow it with system messages of its own (its environment).
   const last = request.messages?.filter((m) => m.role !== 'system').at(-1);
   if (last?.role !== 'user') return null;
   const blocks = typeof last.content === 'string' ? [{ type: 'text', text: last.content }] : last.content;
-  if (blocks.some((block) => block.type === 'tool_result')) return null;
-  return blocks.filter((block) => block.type === 'text').map((block) => block.text);
+  const afterResults = blocks.slice(blocks.findLastIndex((block) => block.type === 'tool_result') + 1);
+  const texts = afterResults.filter((block) => block.type === 'text').map((block) => block.text);
+  return texts.length > 0 ? texts : null;
 }
 
 /** The message just sent, its first text block that matches `pattern`, if it is the user's. */
