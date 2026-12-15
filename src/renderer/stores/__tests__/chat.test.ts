@@ -850,6 +850,24 @@ describe('useChatStore', () => {
     });
   });
 
+  describe('a call asked about before its capture', () => {
+    it("takes the place of the call's background task row, as a capture does", () => {
+      store.handleTaskNotification(TEST_CONV_ID, {
+        taskId: 'bg_1', toolUseId: 'toolu_bg', status: 'running', description: 'Long build',
+      });
+      expect(store.messages.filter((m) => m.backgroundTask)).toHaveLength(1);
+
+      store.enrichToolUseFromPermission(TEST_CONV_ID, createBashAction({ id: 'action_bg', toolUseBlockId: 'toolu_bg' }));
+      store.addAutoToolUseMessage(TEST_CONV_ID, {
+        toolUseBlockId: 'toolu_bg', toolName: 'Bash', description: 'Run build', input: { command: 'make' },
+      });
+
+      expect(store.messages.filter((m) => m.backgroundTask)).toHaveLength(0);
+      expect(store.messages.filter((m) => m.toolUse).map((m) => [m.toolUse!.actionId, m.toolUse!.status]))
+        .toEqual([['action_bg', 'pending']]);
+    });
+  });
+
   describe('background task lifecycle', () => {
     it('remaps the initial toolUseId-keyed entry when task_started arrives before user-message remap', () => {
       // Replays the real SDK sequence captured in production logs:

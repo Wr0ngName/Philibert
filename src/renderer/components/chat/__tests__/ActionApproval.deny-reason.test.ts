@@ -27,10 +27,11 @@ function action(overrides: Partial<PendingAction> = {}): PendingAction {
   } as PendingAction;
 }
 
-let wrapper: ReturnType<typeof mount> | null = null;
+let wrappers: ReturnType<typeof mount>[] = [];
 
 function mountCard(pending: PendingAction) {
-  wrapper = mount(ActionApproval, { props: { action: pending }, attachTo: document.body, global: { stubs: { Icon: true } } });
+  const wrapper = mount(ActionApproval, { props: { action: pending }, attachTo: document.body, global: { stubs: { Icon: true } } });
+  wrappers.push(wrapper);
   return wrapper;
 }
 
@@ -40,8 +41,8 @@ beforeEach(() => {
 });
 
 afterEach(() => {
-  wrapper?.unmount();
-  wrapper = null;
+  for (const wrapper of wrappers) wrapper.unmount();
+  wrappers = [];
   document.body.innerHTML = '';
 });
 
@@ -101,5 +102,38 @@ describe('the reason to deny', () => {
     expect(card.find('[data-testid="action-deny-reason"]').exists()).toBe(false);
     await card.get('[data-testid="action-deny"]').trigger('click');
     expect(card.emitted('reject')).toEqual([['act-1']]);
+  });
+
+  it('waits for an input method: its Enter picks a candidate, and denies nothing', async () => {
+    const card = mountCard(action());
+    const field = card.get('[data-testid="action-deny-reason"]');
+    await field.setValue('ステージング');
+    (field.element as HTMLInputElement).focus();
+
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', isComposing: true }));
+
+    expect(card.emitted('reject')).toBeUndefined();
+    expect(card.emitted('approve')).toBeUndefined();
+  });
+
+  it("stays where it is being typed when another card appears: the Enter denies the first, and allows nothing", async () => {
+    const first = mountCard(action());
+    const field = first.get('[data-testid="action-deny-reason"]');
+    await field.setValue('not this one');
+    (field.element as HTMLInputElement).focus();
+
+    const second = mountCard(action({ id: 'act-2' }));
+    expect(document.activeElement).toBe(field.element);
+
+    document.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter' }));
+
+    expect(second.emitted('approve')).toBeUndefined();
+    expect(second.emitted('reject')).toBeUndefined();
+    expect(first.emitted('reject')).toEqual([['act-1', 'not this one']]);
+  });
+
+  it('still takes the focus when it appears with no card being answered', () => {
+    const card = mountCard(action());
+    expect(document.activeElement).toBe(card.element);
   });
 });

@@ -1998,25 +1998,23 @@ export const useChatStore = defineStore('chat', () => {
         input: capture.input,
         ...(capture.parentToolUseId && { parentToolUseId: capture.parentToolUseId }),
       };
-      return;
+    } else {
+      addMessageTo(conversationId, sink, {
+        id: generateId(ID_PREFIXES.MESSAGE),
+        role: 'assistant',
+        content: '',
+        timestamp: Date.now(),
+        toolUse: {
+          actionId: capture.toolUseBlockId,
+          toolName: capture.toolName,
+          description: capture.description,
+          status: 'approved',
+          toolUseBlockId: capture.toolUseBlockId,
+          input: capture.input,
+          ...(capture.parentToolUseId && { parentToolUseId: capture.parentToolUseId }),
+        },
+      });
     }
-
-    const message: ChatMessage = {
-      id: generateId(ID_PREFIXES.MESSAGE),
-      role: 'assistant',
-      content: '',
-      timestamp: Date.now(),
-      toolUse: {
-        actionId: capture.toolUseBlockId,
-        toolName: capture.toolName,
-        description: capture.description,
-        status: 'approved',
-        toolUseBlockId: capture.toolUseBlockId,
-        input: capture.input,
-        ...(capture.parentToolUseId && { parentToolUseId: capture.parentToolUseId }),
-      },
-    };
-    addMessageTo(conversationId, sink, message);
 
     // Dedupe: if a backgroundTask inline message already exists for this
     // tool_use (e.g. task_started arrived before the assistant message

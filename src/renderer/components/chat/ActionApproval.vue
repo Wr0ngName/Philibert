@@ -194,6 +194,8 @@ function handleKeydown(event: KeyboardEvent) {
   // own Enter: Deny focused is not Allow.
   if (event.defaultPrevented || optionsMenu.value || confirming.value || timedOut.value) return;
   if (document.activeElement instanceof HTMLButtonElement) return;
+  // An input method's Enter picks its candidate: it answers nothing.
+  if (event.isComposing) return;
   if (event.key === 'Enter' && !event.shiftKey) {
     event.preventDefault();
     if (document.activeElement === reasonRef.value) deny();
@@ -227,8 +229,10 @@ watch(timedOut, (expired) => {
 
 onMounted(() => {
   document.addEventListener('keydown', handleKeydown);
-  // Focus the card when it appears for keyboard accessibility
-  cardRef.value?.focus();
+  // Focus the card when it appears, for keyboard accessibility — unless the
+  // user is answering another card: taken from its reason field mid-typing,
+  // their Enter would allow this one.
+  if (!document.activeElement?.closest('.action-card')) cardRef.value?.focus();
   if (props.action.networkHost) ticking = setInterval(() => { now.value = Date.now(); }, 1000);
 });
 
