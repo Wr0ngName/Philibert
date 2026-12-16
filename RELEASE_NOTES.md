@@ -16,11 +16,6 @@ shows it too. Earlier notes are in this file at their tag
 (`git show v0.31.0:RELEASE_NOTES.md`). Each bullet on one line: the app shows
 a line break inside a bullet as one.
 
-## 0.32.9
+## 0.32.10
 
-- **Fixed:** a denied command shows "Rejected", not "Done", and Deny no longer shows an error banner.
-- **New:** an optional reason beside Deny, passed on to Claude.
-- **Fixed:** Stop closes the approval cards still open; their commands show "Not allowed".
-- **Fixed:** a new approval card no longer takes the focus from a reason being typed.
-- **New:** "Read anywhere without asking" in the shield menu; off, reads outside the project ask first.
-- **Fixed:** in Settings, a long project list scrolls on its own, and the Advanced switch stays in sight.
+- **Fixed:** a discussion no longer moves to another project's folder when the Archived tab was open as it worked.
