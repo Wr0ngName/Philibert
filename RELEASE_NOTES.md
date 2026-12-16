@@ -19,3 +19,4 @@ a line break inside a bullet as one.
 ## 0.32.10
 
 - **Fixed:** a discussion no longer moves to another project's folder when the Archived tab was open as it worked.
+- **Fixed:** in channel mode, a permission card or a question now raises a desktop notification.
