@@ -75,7 +75,7 @@ function makeConfigService() {
 
 function makeNotificationService() {
   return {
-    showPermissionRequest: vi.fn(),
+    showPermissionRequest: vi.fn(), showAsk: vi.fn(),
     showTurnEnded: vi.fn(),
     showTaskEnded: vi.fn(),
     showError: vi.fn(),

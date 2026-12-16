@@ -52,6 +52,7 @@ vi.mock('../../utils/logger', () => ({
 }));
 
 // Import after mocks
+import type { PendingAction } from '../../../shared/types';
 import { createMockBrowserWindow, type MockBrowserWindow } from '../../__tests__/setup';
 import logger from '../../utils/logger';
 import { NotificationService } from '../NotificationService';
@@ -138,6 +139,36 @@ describe('NotificationService', () => {
       await flushPromises();
 
       expect(mockNotificationInstance.show).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('showAsk: any card waiting on the user', () => {
+    const ask = (extra: Partial<PendingAction> = {}): PendingAction => ({
+      id: 'act-1', type: 'file-create', toolName: 'Write', input: {}, description: 'Write file: out.txt',
+      status: 'pending', timestamp: 0, ...extra,
+    } as PendingAction);
+
+    it('announces an action awaiting approval', async () => {
+      service.showAsk('conv-1', ask());
+      await flushPromises();
+
+      expect(MockNotificationClass).toHaveBeenCalledWith({
+        title: 'Action Requires Approval',
+        body: 'Write: Write file: out.txt',
+      });
+      expect(mockNotificationInstance.show).toHaveBeenCalled();
+    });
+
+    it('announces a network ask as one to answer soon, withdrawn once answered', async () => {
+      service.showAsk('conv-1', ask({ toolName: 'SandboxNetworkAccess', networkHost: 'pypi.org' }));
+      await flushPromises();
+
+      expect(MockNotificationClass).toHaveBeenCalledWith({
+        title: 'Answer soon: network access',
+        body: 'A running command is waiting to reach pypi.org.',
+      });
+      service.closeNetworkRequest('act-1');
+      expect(mockNotificationInstance.close).toHaveBeenCalled();
     });
   });
 

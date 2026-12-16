@@ -2888,8 +2888,7 @@ export class ClaudeCodeService {
    */
   private emitToolUse(conversationId: string, action: PendingAction): void {
     this.send(IPC_CHANNELS.CLAUDE_TOOL_USE, conversationId, action);
-    if (action.networkHost) void this.notificationService.showNetworkRequest(conversationId, action.id, action.networkHost);
-    else this.notificationService.showPermissionRequest(conversationId, action.toolName, action.description);
+    this.notificationService.showAsk(conversationId, action);
   }
 
   /**

@@ -144,7 +144,7 @@ beforeEach(async () => {
   await configService.setOAuthToken('sk-ant-oat01-test-token-that-is-long-enough-to-pass-validation-check');
   await configService.setConfig({ executionMode: 'channel', claudeCodePrompt: 'off', customInstructions: FRENCH.instructions });
   service = new ClaudeCodeService(configService, vi.fn().mockReturnValue(createMockBrowserWindow()) as never, {
-    showPermissionRequest: vi.fn(), showTurnEnded: vi.fn(), showTaskEnded: vi.fn(), showError: vi.fn(),
+    showPermissionRequest: vi.fn(), showAsk: vi.fn(), showTurnEnded: vi.fn(), showTaskEnded: vi.fn(), showError: vi.fn(),
   } as never);
 });
 

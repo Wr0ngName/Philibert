@@ -553,7 +553,17 @@ export class ChannelService {
       truncated: request.truncated,
     });
 
+    this.emitAsk(conversationId, action);
+  }
+
+  /**
+   * Put a card up, and announce it as a regular session does: without the
+   * notification, a channel discussion waiting on the user went unnoticed
+   * by anyone in another window.
+   */
+  private emitAsk(conversationId: string, action: PendingAction): void {
     this.send(IPC_CHANNELS.CLAUDE_TOOL_USE, conversationId, action);
+    this.notificationService.showAsk(conversationId, action);
   }
 
   private handlePermissionRequestFromBridge(
@@ -570,7 +580,7 @@ export class ChannelService {
       toolName: request.toolName,
     });
 
-    this.send(IPC_CHANNELS.CLAUDE_TOOL_USE, conversationId, action);
+    this.emitAsk(conversationId, action);
     this.getOrCreateMcpSignal(request.toolName).resolve(true);
   }
 
@@ -613,7 +623,7 @@ export class ChannelService {
     inputPreview: string,
   ): void {
     const action = this.buildPermissionAction(requestId, toolName, description, inputPreview);
-    this.send(IPC_CHANNELS.CLAUDE_TOOL_USE, conversationId, action);
+    this.emitAsk(conversationId, action);
   }
 
   private buildPermissionAction(

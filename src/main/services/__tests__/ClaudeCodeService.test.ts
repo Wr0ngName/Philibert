@@ -51,7 +51,7 @@ const { mockQuery, mockGetSubagentMessages, mockSend, mockSafeStorage, mockDialo
     },
     mockStoreData: storeData,
     mockNotificationService: {
-      showPermissionRequest: vi.fn(),
+      showPermissionRequest: vi.fn(), showAsk: vi.fn(),
       showNetworkRequest: vi.fn(),
       closeNetworkRequest: vi.fn(),
       showTurnEnded: vi.fn(),
@@ -4453,11 +4453,11 @@ describe('ClaudeCodeService', () => {
           return { ...session, sent, asked, action };
         }
 
-        it('says time is short in its notification', async () => {
+        it('is announced as a network ask (what that notification says: NotificationService.test)', async () => {
           const { end, sent, action } = await asking();
 
-          expect(mockNotificationService.showNetworkRequest).toHaveBeenCalledWith(TEST_CONV_ID, action.id, 'pypi.org');
-          expect(mockNotificationService.showPermissionRequest).not.toHaveBeenCalled();
+          expect(action.networkHost).toBe('pypi.org');
+          expect(mockNotificationService.showAsk).toHaveBeenCalledWith(TEST_CONV_ID, action);
           await end();
           await sent;
         });

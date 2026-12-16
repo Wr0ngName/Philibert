@@ -13,6 +13,7 @@
 
 import { BrowserWindow, Notification } from 'electron';
 
+import type { PendingAction } from '../../shared/types';
 import logger from '../utils/logger';
 
 import type ConfigService from './ConfigService';
@@ -30,6 +31,16 @@ export class NotificationService {
     logger.info('NotificationService initialized', {
       supported: Notification.isSupported(),
     });
+  }
+
+  /**
+   * A card waiting on the user, from either kind of session: a network ask
+   * says time is short, any other the action awaiting approval. Every card
+   * goes through here, so neither kind of session can show one unannounced.
+   */
+  showAsk(conversationId: string, action: PendingAction): void {
+    if (action.networkHost) void this.showNetworkRequest(conversationId, action.id, action.networkHost);
+    else this.showPermissionRequest(conversationId, action.toolName, action.description);
   }
 
   /**
