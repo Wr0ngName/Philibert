@@ -383,9 +383,15 @@ export const useConversationsStore = defineStore('conversations', () => {
       // in the background, which their turns read from here, and those
       // waiting on the user or on a usage limit, whose entries say when they
       // are archived (the poll in useClaudeChat drops their wait then).
+      // Those with a session known to this run stay too, idle or not: Claude
+      // Code starts turns in them on its own (a background command ending),
+      // and a turn's save reads the discussion's folder from its entry here.
+      // Without the entry the save wrote the folder on screen into it, and
+      // its next message ran there.
       conversations.value = conversations.value.filter(
         (c) =>
           c.id === currentConversationId.value ||
+          sdkSessionIds.value.has(c.id) ||
           chatStore.isConversationLoading(c.id) ||
           chatStore.conversationAwaitsUser(c.id) ||
           !!chatStore.heldUsageLimitWait(c.id),
