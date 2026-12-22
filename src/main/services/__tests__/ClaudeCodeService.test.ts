@@ -4031,6 +4031,8 @@ describe('ClaudeCodeService', () => {
           network: { allowedDomains: ['example.com'] },
           filesystem: { allowWrite: ['/srv/cache'] },
         });
+        // Over stdin: on the command line, any user of the machine could read it.
+        expect(captured.options?.settingsDelivery).toBe('initialize');
         release();
         await sent;
       });

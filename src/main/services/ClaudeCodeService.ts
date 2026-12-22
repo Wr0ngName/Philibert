@@ -1881,6 +1881,9 @@ export class ClaudeCodeService {
           ...(folders.length > 0 ? { additionalDirectories: folders } : {}),
           // Where its shell commands may write and connect: see cliSandboxSettings.
           sandbox,
+          // Over the CLI's stdin rather than its command line, which any user
+          // of the machine can read. Needs CLI 2.1.327; only the bundled one runs.
+          settingsDelivery: 'initialize',
           spawnClaudeCodeProcess: (options: SpawnOptions): SpawnedProcess => {
             return this.spawnSDKProcess(options, conversationId, (request) => permissionManager.noteCanUseToolRequest(request));
           },

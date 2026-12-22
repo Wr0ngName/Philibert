@@ -80,6 +80,7 @@ async function readOutside(run: string, rules: { atStart?: readonly string[]; mi
       cwd: path.join(env.HOME, 'work'),
       env,
       pathToClaudeCodeExecutable: BUNDLED_CLI,
+      settingsDelivery: 'initialize', // as the app's sessions
       ...(rules.atStart ? { settings: { permissions: { allow: [...rules.atStart] } } } : {}),
       canUseTool: async (toolName, input) => {
         asked.push(toolName);
