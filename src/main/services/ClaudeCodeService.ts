@@ -124,8 +124,8 @@ import { writeToolResultFile } from './claude/tool-result-file';
 import { findAgentTranscript, findSessionTranscript } from './claude/transcript-files';
 
 /**
- * An entry in the known-model catalog. `minor` is absent for the Claude 5
- * generation, whose IDs carry a single version segment (`claude-opus-5`).
+ * An entry in the known-model catalog. `minor` is absent for the first Claude 5
+ * models, whose IDs carry a single version segment (`claude-opus-5`).
  */
 interface CatalogEntry {
   family: string;
@@ -3933,12 +3933,18 @@ export class ClaudeCodeService {
    * Display name:    Claude {Family} {major}.{minor}
    */
   private static readonly MODEL_CATALOG: readonly CatalogEntry[] = [
-    // Claude 5 generation — single-segment version IDs (no minor), except the
-    // 5.5 refresh, which reintroduced the minor segment (`claude-opus-5-5`).
+    // Claude 5 generation — the first models have single-segment version IDs
+    // (`claude-opus-5`); those after them carry a minor (`claude-opus-5-6`).
+    { family: 'opus',   major: 5, minor: 6, context: '1M' },
     { family: 'opus',   major: 5, minor: 5, context: '1M' },
     { family: 'opus',   major: 5,           context: '1M' },
+    { family: 'fable',  major: 5, minor: 2, context: '1M' },
+    { family: 'fable',  major: 5, minor: 1, context: '1M' },
     { family: 'fable',  major: 5,           context: '1M' },
+    { family: 'sonnet', major: 5, minor: 6, context: '1M' },
+    { family: 'sonnet', major: 5, minor: 5, context: '1M' },
     { family: 'sonnet', major: 5,           context: '1M' },
+    { family: 'haiku',  major: 5, minor: 5, context: '1M' },
     // Claude 4 generation — {major}-{minor} version IDs.
     { family: 'opus',   major: 4, minor: 8, context: '1M' },
     { family: 'opus',   major: 4, minor: 7, context: '1M' },
@@ -3963,19 +3969,11 @@ export class ClaudeCodeService {
   }
 
   /**
-   * Family-level context-window default, used as fallback when a specific
-   * catalog entry doesn't exist for a model (e.g. a brand-new SKU that ships
-   * before the catalog is updated). Only Haiku currently sits at 200K; every
-   * other current family ships at 1M, and new families are assumed to follow
-   * the same trend unless they announce otherwise.
+   * Context window shown for a model the catalog has no entry for: a new one
+   * that ships before the catalog is updated. Every current family is at 1M,
+   * Haiku included since 5.5.
    */
-  private static readonly FAMILY_DEFAULT_CONTEXT: Record<string, string> = {
-    haiku: '200K',
-  };
-
-  private static contextForFamily(family: string): string {
-    return ClaudeCodeService.FAMILY_DEFAULT_CONTEXT[family] ?? '1M';
-  }
+  private static readonly DEFAULT_CONTEXT = '1M';
 
   /**
    * The effort level to send for a selected model, or null to send none.
@@ -4032,8 +4030,8 @@ export class ClaudeCodeService {
    * Deduplicates by alias (so dated SDK IDs like claude-sonnet-4-5-20250929
    * match catalog entry claude-sonnet-4-5). Result is grouped by family
    * (known families first, unknowns after) and sorted by version descending
-   * within each family. Context annotation falls back to a family-level
-   * default when a specific catalog entry isn't present.
+   * within each family. Context annotation falls back to DEFAULT_CONTEXT
+   * when a specific catalog entry isn't present.
    */
   static mergeWithKnownModels(sdkModels: ModelInfo[]): ModelInfo[] {
     const seen = new Set<string>();
@@ -4069,10 +4067,10 @@ export class ClaudeCodeService {
         // own wording, which is all they have.
         const parsed = parseModelId(alias);
         const description = parsed && !sdk.description
-          // Backfill the context annotation from the family default so a
+          // Backfill the context annotation from the default so a
           // freshly-released SKU (Mythos, future families, …) still shows a
           // sensible context hint instead of nothing.
-          ? `${ClaudeCodeService.contextForFamily(parsed.family)} context`
+          ? `${ClaudeCodeService.DEFAULT_CONTEXT} context`
           : sdk.description;
         merged.push({
           ...sdk,
@@ -4121,7 +4119,7 @@ export class ClaudeCodeService {
         displayName: parsed ? formatModelDisplayName(parsed) : sdk.resolvedModel,
         description: entry
           ? `${entry.context} context`
-          : `${ClaudeCodeService.contextForFamily(parsed?.family ?? '')} context`,
+          : `${ClaudeCodeService.DEFAULT_CONTEXT} context`,
       });
     }
 

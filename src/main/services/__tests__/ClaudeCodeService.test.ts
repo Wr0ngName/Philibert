@@ -3280,6 +3280,53 @@ describe('ClaudeCodeService', () => {
       expect([...families].sort()).toEqual(['fable', 'haiku', 'opus', 'sonnet']);
     });
 
+    // The payload CLI 2.1.356 returns, captured by calling supportedModels()
+    // against the bundled binary with an API key.
+    const REAL_SDK_PAYLOAD_2_1_356 = [
+      { value: 'default', resolvedModel: 'claude-opus-5-6', displayName: 'Default (recommended)', description: 'Use the default model (currently Opus 5.6) · $4/$20 per Mtok' },
+      { value: 'opus', resolvedModel: 'claude-opus-5-6', displayName: 'Opus', description: 'Opus 5.6 · For complex work and everyday tasks · $4/$20 per Mtok' },
+      { value: 'fable', resolvedModel: 'claude-fable-5-2', displayName: 'Fable', description: 'Fable 5.2 · For your toughest challenges · $8/$40 per Mtok' },
+      { value: 'sonnet', resolvedModel: 'claude-sonnet-5-6', displayName: 'Sonnet', description: 'Sonnet 5.6 · Most efficient for simpler tasks · $2/$10 per Mtok' },
+      { value: 'haiku', resolvedModel: 'claude-haiku-5-5', displayName: 'Haiku', description: 'Haiku 5.5 · Fastest for quick answers · $0.10/$0.50 per Mtok ($0.50/$2.50 for prompts over 100k)' },
+    ];
+
+    // An alias resolves to the newest version only, so each version it moved
+    // on from stays selectable through the catalog alone.
+    it('offers the 5.6 models and still the versions the aliases moved on from', () => {
+      const result = ClaudeCodeService.mergeWithKnownModels(REAL_SDK_PAYLOAD_2_1_356);
+      const versionsOf = (family: string) => result
+        .filter(m => m.value.startsWith(`claude-${family}-`))
+        .map(m => [m.displayName, m.description]);
+
+      expect(versionsOf('opus').slice(0, 3)).toEqual([
+        ['Claude Opus 5.6', '1M context'],
+        ['Claude Opus 5.5', '1M context'],
+        ['Claude Opus 5', '1M context'],
+      ]);
+      expect(versionsOf('fable')).toEqual([
+        ['Claude Fable 5.2', '1M context'],
+        ['Claude Fable 5.1', '1M context'],
+        ['Claude Fable 5', '1M context'],
+      ]);
+      expect(versionsOf('sonnet').slice(0, 3)).toEqual([
+        ['Claude Sonnet 5.6', '1M context'],
+        ['Claude Sonnet 5.5', '1M context'],
+        ['Claude Sonnet 5', '1M context'],
+      ]);
+      expect(versionsOf('haiku')).toEqual([
+        ['Claude Haiku 5.5', '1M context'],
+        ['Claude Haiku 4.5', '200K context'],
+      ]);
+    });
+
+    it('annotates a version newer than the catalog with the current 1M context', () => {
+      const result = ClaudeCodeService.mergeWithKnownModels([
+        { value: 'haiku', resolvedModel: 'claude-haiku-9-9', displayName: 'Haiku', description: '' },
+      ]);
+
+      expect(result.find(m => m.value === 'claude-haiku-9-9')?.description).toBe('1M context');
+    });
+
     it("should surface an alias's resolvedModel as a selectable version", () => {
       const result = ClaudeCodeService.mergeWithKnownModels([
         { value: 'opus', resolvedModel: 'claude-opus-4-8', displayName: 'Opus', description: '' },
