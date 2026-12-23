@@ -17,11 +17,13 @@ import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 
-import { query, type Options } from '@anthropic-ai/claude-agent-sdk';
+import { query, type SDKUserMessage } from '@anthropic-ai/claude-agent-sdk';
 import { afterAll, beforeAll, expect, it, vi } from 'vitest';
 
 import { EFFORT_LEVELS, effortLevelsFor } from '../../../shared/effort';
 import { parseModelId } from '../../../shared/model-id';
+import type { EffortLevel } from '../../../shared/types';
+import { AsyncChannel } from '../../utils/AsyncChannel';
 import { ClaudeCodeService } from '../ClaudeCodeService';
 
 import { BUNDLED_CLI, cliEnvironment, startFakeAnthropic, type FakeAnthropic } from './support/fake-anthropic';
@@ -34,9 +36,9 @@ vi.mock('../../utils/logger', () => ({
   default: { debug: vi.fn(), info: vi.fn(), warn: vi.fn(), error: vi.fn() },
 }));
 
-const TEST_TIMEOUT_MS = 60_000;
-/** Claude Codes run at once. */
-const AT_ONCE = 6;
+const TEST_TIMEOUT_MS = 180_000;
+/** Claude Codes run at once: few, for the CI runner's memory. */
+const AT_ONCE = 3;
 
 /** Every version the app lists, each family being offered under its alias alone. */
 const VERSIONS = ClaudeCodeService
@@ -67,21 +69,52 @@ afterAll(async () => {
   fs.rmSync(root, { recursive: true, force: true, maxRetries: 10, retryDelay: 100 });
 });
 
-/** What Claude Code asks the API for, on `model`, given these options. */
-async function requestFor(model: string, options: Pick<Options, 'thinking' | 'effort'>) {
-  const run = `${model} ${JSON.stringify(options)}`;
-  const env = cliEnvironment(root, run, api.baseUrl);
-  const conversation = query({
-    prompt: 'Hello',
-    options: {
-      cwd: path.join(env.HOME, 'work'), env, model, ...options, settingSources: [],
-      pathToClaudeCodeExecutable: BUNDLED_CLI,
-    },
-  });
-  for await (const message of conversation) if (message.type === 'result') break;
+/** What the request of the run's last turn asked for. */
+function requestOf(run: string) {
   const request = asked.get(run);
   if (!request) throw new Error(`no request reached the API for ${run}`);
+  asked.delete(run);
   return request;
+}
+
+/** Options common to every run. */
+function optionsFor(run: string, model: string) {
+  const env = cliEnvironment(root, run, api.baseUrl);
+  return { cwd: path.join(env.HOME, 'work'), env, model, settingSources: [], pathToClaudeCodeExecutable: BUNDLED_CLI };
+}
+
+/** The thinking Claude Code asks for on `model` when told not to think. */
+async function thinkingWhenDisabled(model: string): Promise<string | undefined> {
+  const run = `${model} thinking`;
+  const conversation = query({ prompt: 'Hello', options: { ...optionsFor(run, model), thinking: { type: 'disabled' } } });
+  for await (const message of conversation) if (message.type === 'result') break;
+  return requestOf(run).thinking;
+}
+
+/**
+ * The effort levels Claude Code sends as asked on `model`: one session, its
+ * level changed before each turn as the app changes a running session's.
+ */
+async function levelsSentAsAsked(model: string): Promise<EffortLevel[]> {
+  const run = `${model} effort`;
+  const input = new AsyncChannel<SDKUserMessage>();
+  const conversation = query({ prompt: input, options: optionsFor(run, model) });
+  const sent: EffortLevel[] = [];
+  try {
+    for (const level of EFFORT_LEVELS) {
+      await conversation.applyFlagSettings({ effortLevel: level });
+      input.push({ type: 'user', message: { role: 'user', content: 'Hello' }, parent_tool_use_id: null });
+      for (;;) {
+        const { value, done } = await conversation.next();
+        if (done) throw new Error(`the session of ${model} ended early`);
+        if (value.type === 'result') break;
+      }
+      if (requestOf(run).effort === level) sent.push(level);
+    }
+  } finally {
+    conversation.close();
+  }
+  return sent;
 }
 
 /** Runs `job` on every item, AT_ONCE at a time. */
@@ -95,7 +128,7 @@ async function onEach<T>(items: readonly T[], job: (item: T) => Promise<void>): 
 it('says of each version what Claude Code does when asked not to think', async () => {
   const sent: Record<string, string | undefined> = {};
   await onEach(VERSIONS, async ({ value }) => {
-    sent[value] = (await requestFor(value, { thinking: { type: 'disabled' } })).thinking;
+    sent[value] = await thinkingWhenDisabled(value);
   });
 
   const listed = Object.fromEntries(VERSIONS.map((row) => [row.value, row.supportsThinkingOff ? 'disabled' : 'adaptive']));
@@ -104,12 +137,10 @@ it('says of each version what Claude Code does when asked not to think', async (
 }, TEST_TIMEOUT_MS);
 
 it('lists for each version the effort levels Claude Code sends as asked', async () => {
-  const taken = new Map<string, Set<string>>(VERSIONS.map(({ value }) => [value, new Set()]));
-  const runs = VERSIONS.flatMap(({ value }) => EFFORT_LEVELS.map((effort) => ({ value, effort })));
-  await onEach(runs, async ({ value, effort }) => {
-    if ((await requestFor(value, { effort })).effort === effort) taken.get(value)?.add(effort);
+  const sent: Record<string, EffortLevel[]> = {};
+  await onEach(VERSIONS, async ({ value }) => {
+    sent[value] = await levelsSentAsAsked(value);
   });
 
-  const sent = Object.fromEntries([...taken].map(([value, levels]) => [value, EFFORT_LEVELS.filter((l) => levels.has(l))]));
   expect(Object.fromEntries(VERSIONS.map((row) => [row.value, effortLevelsFor(row)]))).toEqual(sent);
 }, TEST_TIMEOUT_MS);
