@@ -16,6 +16,7 @@ import {
   resolveEffortForSelection,
 } from '@shared/effort';
 import { capitalizeFamily, familyKeyOf, isSameModel, parseModelId } from '@shared/model-id';
+import { canTurnThinkingOff } from '@shared/thinking';
 import type { EffortLevel, ModelInfo } from '@shared/types';
 import { useAsyncOperation } from '../../composables/useAsyncOperation';
 import { useChatStore } from '../../stores/chat';
@@ -316,6 +317,19 @@ function cancelModelChange(): void {
   showConfirmDialog.value = false;
   pendingModelValue.value = null;
 }
+
+/** Whether the model can be asked not to think; the switch is locked otherwise. */
+const thinkingOffAvailable = computed(
+  () => canTurnThinkingOff(models.value, selectedModel.value, activeModel.value),
+);
+
+/** Whether Claude thinks: the user's choice, where the model leaves one. */
+const thinkingOn = computed(() => !thinkingOffAvailable.value || thinkingMode.value === 'auto');
+
+const thinkingSummary = computed(() => {
+  if (!thinkingOffAvailable.value) return "Always on — this model can't turn it off";
+  return thinkingOn.value ? 'Auto — Claude decides when to think' : 'Disabled — saves tokens';
+});
 
 async function toggleThinking(): Promise<void> {
   const newMode = thinkingMode.value === 'auto' ? 'disabled' : 'auto';
@@ -634,15 +648,17 @@ onUnmounted(() => {
           <!-- Model options separator -->
           <div class="h-px bg-surface-200 dark:bg-surface-700 my-1" />
 
-          <!-- Extended Thinking toggle -->
+          <!-- Extended Thinking toggle, locked on a model that always thinks.
+               The user's choice is kept, for a model that takes it. -->
           <button
-            class="w-full px-3 py-2 text-left text-sm hover:bg-surface-50 dark:hover:bg-surface-700 transition-colors"
+            class="w-full px-3 py-2 text-left text-sm transition-colors enabled:hover:bg-surface-50 dark:enabled:hover:bg-surface-700 disabled:opacity-60 disabled:cursor-not-allowed"
+            :disabled="!thinkingOffAvailable"
             @click.stop="toggleThinking"
           >
             <div class="flex items-center gap-2">
               <span class="shrink-0 w-4 h-4 flex items-center justify-center">
                 <Icon
-                  v-if="thinkingMode === 'auto'"
+                  v-if="thinkingOn"
                   name="check"
                   size="sm"
                   class="text-primary-500"
@@ -653,7 +669,7 @@ onUnmounted(() => {
                   Extended Thinking
                 </div>
                 <div class="text-xs text-surface-500 dark:text-surface-400">
-                  {{ thinkingMode === 'auto' ? 'Auto — Claude decides when to think' : 'Disabled — saves tokens' }}
+                  {{ thinkingSummary }}
                 </div>
               </div>
             </div>

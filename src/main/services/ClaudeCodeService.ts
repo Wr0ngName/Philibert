@@ -132,6 +132,29 @@ interface CatalogEntry {
   major: number;
   minor?: number;
   context: string;
+  /**
+   * Whether Claude Code lets it go without thinking. Measured, and kept true
+   * to the bundled CLI by model-thinking.cli.test.ts: the SDK says it of the
+   * version each alias resolves to, never of the older ones.
+   */
+  thinkingOff: boolean;
+}
+
+/**
+ * An SDK model row, with a field the CLI sends (2.1.356) and the SDK's types
+ * do not declare.
+ */
+type SDKModelRow = SDKModelInfo & { supportsThinkingOff?: boolean };
+
+/** What a model can do, as its row says: the same whichever name it goes by. */
+function capabilitiesOf(
+  row: Pick<SDKModelRow, 'supportsEffort' | 'supportedEffortLevels' | 'supportsThinkingOff'>,
+): Pick<ModelInfo, 'supportsEffort' | 'supportedEffortLevels' | 'supportsThinkingOff'> {
+  return {
+    ...(row.supportsEffort !== undefined && { supportsEffort: row.supportsEffort }),
+    ...(row.supportedEffortLevels && { supportedEffortLevels: [...row.supportedEffortLevels] }),
+    ...(row.supportsThinkingOff !== undefined && { supportsThinkingOff: row.supportsThinkingOff }),
+  };
 }
 
 /**
@@ -3938,24 +3961,24 @@ export class ClaudeCodeService {
   private static readonly MODEL_CATALOG: readonly CatalogEntry[] = [
     // Claude 5 generation — the first models have single-segment version IDs
     // (`claude-opus-5`); those after them carry a minor (`claude-opus-5-6`).
-    { family: 'opus',   major: 5, minor: 6, context: '1M' },
-    { family: 'opus',   major: 5, minor: 5, context: '1M' },
-    { family: 'opus',   major: 5,           context: '1M' },
-    { family: 'fable',  major: 5, minor: 2, context: '1M' },
-    { family: 'fable',  major: 5, minor: 1, context: '1M' },
-    { family: 'fable',  major: 5,           context: '1M' },
-    { family: 'sonnet', major: 5, minor: 6, context: '1M' },
-    { family: 'sonnet', major: 5, minor: 5, context: '1M' },
-    { family: 'sonnet', major: 5,           context: '1M' },
-    { family: 'haiku',  major: 5, minor: 5, context: '1M' },
+    { family: 'opus',   major: 5, minor: 6, context: '1M', thinkingOff: false },
+    { family: 'opus',   major: 5, minor: 5, context: '1M', thinkingOff: false },
+    { family: 'opus',   major: 5,           context: '1M', thinkingOff: true },
+    { family: 'fable',  major: 5, minor: 2, context: '1M', thinkingOff: false },
+    { family: 'fable',  major: 5, minor: 1, context: '1M', thinkingOff: false },
+    { family: 'fable',  major: 5,           context: '1M', thinkingOff: false },
+    { family: 'sonnet', major: 5, minor: 6, context: '1M', thinkingOff: false },
+    { family: 'sonnet', major: 5, minor: 5, context: '1M', thinkingOff: false },
+    { family: 'sonnet', major: 5,           context: '1M', thinkingOff: true },
+    { family: 'haiku',  major: 5, minor: 5, context: '1M', thinkingOff: false },
     // Claude 4 generation — {major}-{minor} version IDs.
-    { family: 'opus',   major: 4, minor: 8, context: '1M' },
-    { family: 'opus',   major: 4, minor: 7, context: '1M' },
-    { family: 'opus',   major: 4, minor: 6, context: '1M' },
-    { family: 'opus',   major: 4, minor: 5, context: '200K' },
-    { family: 'sonnet', major: 4, minor: 6, context: '1M' },
-    { family: 'sonnet', major: 4, minor: 5, context: '200K' },
-    { family: 'haiku',  major: 4, minor: 5, context: '200K' },
+    { family: 'opus',   major: 4, minor: 8, context: '1M', thinkingOff: true },
+    { family: 'opus',   major: 4, minor: 7, context: '1M', thinkingOff: true },
+    { family: 'opus',   major: 4, minor: 6, context: '1M', thinkingOff: true },
+    { family: 'opus',   major: 4, minor: 5, context: '200K', thinkingOff: true },
+    { family: 'sonnet', major: 4, minor: 6, context: '1M', thinkingOff: true },
+    { family: 'sonnet', major: 4, minor: 5, context: '200K', thinkingOff: true },
+    { family: 'haiku',  major: 4, minor: 5, context: '200K', thinkingOff: true },
   ];
 
   /**
@@ -4002,14 +4025,13 @@ export class ClaudeCodeService {
    * the hop. Shared by every `supportedModels()` call site so a newly
    * surfaced field only has to be added once.
    */
-  private static toModelInfo(m: SDKModelInfo): ModelInfo {
+  private static toModelInfo(m: SDKModelRow): ModelInfo {
     return {
       value: m.value,
       resolvedModel: m.resolvedModel,
       displayName: m.displayName,
       description: m.description,
-      ...(m.supportsEffort !== undefined && { supportsEffort: m.supportsEffort }),
-      ...(m.supportedEffortLevels && { supportedEffortLevels: [...m.supportedEffortLevels] }),
+      ...capabilitiesOf(m),
     };
   }
 
@@ -4053,6 +4075,7 @@ export class ClaudeCodeService {
       const catalogEntry = catalogByAlias.get(alias);
       if (catalogEntry) {
         merged.push({
+          supportsThinkingOff: catalogEntry.thinkingOff,
           ...sdk,
           displayName: formatModelDisplayName({
             family: catalogEntry.family,
@@ -4118,6 +4141,8 @@ export class ClaudeCodeService {
       const parsed = parseModelId(alias);
       const entry = catalogByAlias.get(alias);
       merged.push({
+        ...(entry && { supportsThinkingOff: entry.thinkingOff }),
+        ...capabilitiesOf(sdk),
         value: sdk.resolvedModel,
         displayName: parsed ? formatModelDisplayName(parsed) : sdk.resolvedModel,
         description: entry
@@ -4139,6 +4164,7 @@ export class ClaudeCodeService {
           minor: entry.minor ?? null,
         }),
         description: `${entry.context} context`,
+        supportsThinkingOff: entry.thinkingOff,
       });
     }
 

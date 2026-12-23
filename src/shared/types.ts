@@ -86,6 +86,11 @@ export interface ModelInfo {
    * reports no effort support at all — so this is never hardcoded here.
    */
   supportedEffortLevels?: EffortLevel[];
+  /**
+   * Whether this model can be asked not to think. False for the models that
+   * always do; absent when nothing is known about it. See @shared/thinking.
+   */
+  supportsThinkingOff?: boolean;
 }
 
 /**

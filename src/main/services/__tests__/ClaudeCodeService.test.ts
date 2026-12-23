@@ -145,7 +145,7 @@ vi.mock('../../utils/ipc-helpers', () => ({
 // Import after mocks
 import { SESSION_GONE_NOTICE } from '../../../shared/conversation-list';
 import { familyKeyOf, isSameModel, modelVersionRank } from '../../../shared/model-id';
-import { type DiscussionSettings, IPC_CHANNELS } from '../../../shared/types';
+import { type DiscussionSettings, type EffortLevel, IPC_CHANNELS } from '../../../shared/types';
 import { useInstalledSandboxTools } from '../../../test-setup/sandbox-tools';
 import { createMockBrowserWindow } from '../../__tests__/setup';
 import ClaudeCodeService, { RESUME_FAILED_NOTICE } from '../ClaudeCodeService';
@@ -3270,6 +3270,29 @@ describe('ClaudeCodeService', () => {
       expect(fromCatalog).toBeDefined();
       expect(fromCatalog!.supportsEffort).toBeUndefined();
       expect(fromCatalog!.supportedEffortLevels).toBeUndefined();
+    });
+
+    // Pinning the version an alias resolves to is the same model: without the
+    // alias's capabilities on that row, the picker lost its effort levels.
+    it("gives the version an alias resolves to the alias's capabilities", () => {
+      const capabilities = {
+        supportsEffort: true,
+        supportedEffortLevels: ['low', 'high', 'max'] as EffortLevel[],
+        supportsThinkingOff: false,
+      };
+      const result = ClaudeCodeService.mergeWithKnownModels([
+        { value: 'opus', resolvedModel: 'claude-opus-9-9', displayName: 'Opus', description: '', ...capabilities },
+      ]);
+
+      expect(result.find(m => m.value === 'claude-opus-9-9')).toMatchObject(capabilities);
+    });
+
+    it("takes the SDK's word over the catalog's on turning thinking off", () => {
+      const result = ClaudeCodeService.mergeWithKnownModels([
+        { value: 'claude-opus-5-5', displayName: 'Opus', description: '', supportsThinkingOff: true },
+      ]);
+
+      expect(result.find(m => m.value === 'claude-opus-5-5')?.supportsThinkingOff).toBe(true);
     });
 
     it('keeps every family the 2.1.280 payload offers', () => {
