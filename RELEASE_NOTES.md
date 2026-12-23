@@ -16,7 +16,10 @@ shows it too. Earlier notes are in this file at their tag
 (`git show v0.31.0:RELEASE_NOTES.md`). Each bullet on one line: the app shows
 a line break inside a bullet as one.
 
-## 0.32.10
+## 0.32.11
 
-- **Fixed:** a discussion no longer moves to another project's folder when the Archived tab was open as it worked.
-- **Fixed:** in channel mode, a permission card or a question now raises a desktop notification.
+- **New:** Claude Opus 5.6 and Sonnet 5.6 in the model menu; the versions before them can still be picked.
+- **New:** reasoning effort can be chosen on older model versions too, with the levels each one takes.
+- **Changed:** Claude Code is now 2.1.356; it may ask permission for more shell commands than before.
+- **Fixed:** the Extended Thinking switch is locked on models that always think, instead of doing nothing.
+- **Fixed:** the model menu's submenus are no longer cut off in a small window.
