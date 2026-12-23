@@ -27,6 +27,7 @@ import { formatModelId } from '../../utils/model';
 import Icon from './Icon.vue';
 import Modal from './Modal.vue';
 import Spinner from './Spinner.vue';
+import SubmenuPanel from './SubmenuPanel.vue';
 import TransitionFade from './TransitionFade.vue';
 
 const settingsStore = useSettingsStore();
@@ -596,9 +597,9 @@ onUnmounted(() => {
             </button>
 
             <!-- Submenu: specific versions for this family -->
-            <div
+            <SubmenuPanel
               v-if="openSubmenuKey === family.familyKey && family.versions.length > 0"
-              class="absolute right-full top-0 mr-1 z-50 min-w-[220px] max-w-[280px] rounded-lg shadow-lg border border-surface-200 dark:border-surface-700 bg-white dark:bg-surface-800 py-1"
+              class="w-[220px]"
               @mouseenter="openSubmenu(family.familyKey)"
               @mouseleave="closeSubmenu()"
             >
@@ -633,7 +634,7 @@ onUnmounted(() => {
                   </div>
                 </div>
               </button>
-            </div>
+            </SubmenuPanel>
           </div>
         </template>
 
@@ -706,9 +707,9 @@ onUnmounted(() => {
               </div>
             </button>
 
-            <div
+            <SubmenuPanel
               v-if="openSubmenuKey === EFFORT_SUBMENU"
-              class="absolute right-full top-0 mr-1 z-50 min-w-[240px] max-w-[300px] rounded-lg shadow-lg border border-surface-200 dark:border-surface-700 bg-white dark:bg-surface-800 py-1"
+              class="w-[240px]"
               @mouseenter="openSubmenu(EFFORT_SUBMENU)"
               @mouseleave="closeSubmenu()"
             >
@@ -752,7 +753,7 @@ onUnmounted(() => {
                 {{ formatEffortLevel(effortLevel) }} isn't available on this model —
                 running at {{ formatEffortLevel(effectiveEffortLevel) }}.
               </div>
-            </div>
+            </SubmenuPanel>
           </div>
 
           <!-- Session behaviour, as its own submenu. These two are not model
@@ -788,9 +789,10 @@ onUnmounted(() => {
               </div>
             </button>
 
-            <div
+            <SubmenuPanel
               v-if="openSubmenuKey === SESSION_SUBMENU"
-              class="absolute right-full bottom-0 mr-1 z-50 min-w-[300px] max-w-[340px] rounded-lg shadow-lg border border-surface-200 dark:border-surface-700 bg-white dark:bg-surface-800 py-1"
+              align="bottom"
+              class="w-[300px]"
               @mouseenter="openSubmenu(SESSION_SUBMENU)"
               @mouseleave="closeSubmenu()"
             >
@@ -864,7 +866,7 @@ onUnmounted(() => {
                   </div>
                 </div>
               </button>
-            </div>
+            </SubmenuPanel>
           </div>
         </template>
       </div>
