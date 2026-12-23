@@ -42,7 +42,7 @@ import type {
 import { BrowserWindow, dialog } from 'electron';
 
 import { SESSION_GONE_NOTICE } from '../../shared/conversation-list';
-import { resolveEffortForSelection } from '../../shared/effort';
+import { EFFORT_LEVELS, resolveEffortForSelection } from '../../shared/effort';
 import {
   familyKeyOf,
   formatModelDisplayName,
@@ -132,12 +132,13 @@ interface CatalogEntry {
   major: number;
   minor?: number;
   context: string;
-  /**
-   * Whether Claude Code lets it go without thinking. Measured, and kept true
-   * to the bundled CLI by model-thinking.cli.test.ts: the SDK says it of the
-   * version each alias resolves to, never of the older ones.
-   */
+  // What it lets the user choose. Measured, and kept true to the bundled CLI
+  // by model-capabilities.cli.test.ts: the SDK says it of the version each
+  // alias resolves to, never of the older ones.
+  /** Whether Claude Code lets it go without thinking. */
   thinkingOff: boolean;
+  /** The effort levels it takes, weakest first; none when it takes no effort. */
+  effort: readonly EffortLevel[];
 }
 
 /**
@@ -146,14 +147,29 @@ interface CatalogEntry {
  */
 type SDKModelRow = SDKModelInfo & { supportsThinkingOff?: boolean };
 
+/** What a model lets the user choose. */
+type ModelCapabilities = Pick<ModelInfo, 'supportsEffort' | 'supportedEffortLevels' | 'supportsThinkingOff'>;
+
 /** What a model can do, as its row says: the same whichever name it goes by. */
-function capabilitiesOf(
-  row: Pick<SDKModelRow, 'supportsEffort' | 'supportedEffortLevels' | 'supportsThinkingOff'>,
-): Pick<ModelInfo, 'supportsEffort' | 'supportedEffortLevels' | 'supportsThinkingOff'> {
+function capabilitiesOf(row: Pick<SDKModelRow, keyof ModelCapabilities>): ModelCapabilities {
   return {
     ...(row.supportsEffort !== undefined && { supportsEffort: row.supportsEffort }),
     ...(row.supportedEffortLevels && { supportedEffortLevels: [...row.supportedEffortLevels] }),
     ...(row.supportsThinkingOff !== undefined && { supportsThinkingOff: row.supportsThinkingOff }),
+  };
+}
+
+/**
+ * What the catalog knows a model can do, for whatever its SDK row leaves
+ * unsaid. The two effort fields go together: a row that says either has
+ * described effort, and the catalog's levels must not contradict it.
+ */
+function catalogCapabilities(entry: CatalogEntry | undefined, row: ModelCapabilities = {}): ModelCapabilities {
+  if (!entry) return {};
+  const effortDescribed = row.supportsEffort !== undefined || row.supportedEffortLevels !== undefined;
+  return {
+    ...(!effortDescribed && { supportsEffort: entry.effort.length > 0, supportedEffortLevels: [...entry.effort] }),
+    ...(row.supportsThinkingOff === undefined && { supportsThinkingOff: entry.thinkingOff }),
   };
 }
 
@@ -3961,24 +3977,24 @@ export class ClaudeCodeService {
   private static readonly MODEL_CATALOG: readonly CatalogEntry[] = [
     // Claude 5 generation — the first models have single-segment version IDs
     // (`claude-opus-5`); those after them carry a minor (`claude-opus-5-6`).
-    { family: 'opus',   major: 5, minor: 6, context: '1M', thinkingOff: false },
-    { family: 'opus',   major: 5, minor: 5, context: '1M', thinkingOff: false },
-    { family: 'opus',   major: 5,           context: '1M', thinkingOff: true },
-    { family: 'fable',  major: 5, minor: 2, context: '1M', thinkingOff: false },
-    { family: 'fable',  major: 5, minor: 1, context: '1M', thinkingOff: false },
-    { family: 'fable',  major: 5,           context: '1M', thinkingOff: false },
-    { family: 'sonnet', major: 5, minor: 6, context: '1M', thinkingOff: false },
-    { family: 'sonnet', major: 5, minor: 5, context: '1M', thinkingOff: false },
-    { family: 'sonnet', major: 5,           context: '1M', thinkingOff: true },
-    { family: 'haiku',  major: 5, minor: 5, context: '1M', thinkingOff: false },
+    { family: 'opus',   major: 5, minor: 6, context: '1M', thinkingOff: false, effort: EFFORT_LEVELS },
+    { family: 'opus',   major: 5, minor: 5, context: '1M', thinkingOff: false, effort: EFFORT_LEVELS },
+    { family: 'opus',   major: 5,           context: '1M', thinkingOff: true, effort: EFFORT_LEVELS },
+    { family: 'fable',  major: 5, minor: 2, context: '1M', thinkingOff: false, effort: EFFORT_LEVELS },
+    { family: 'fable',  major: 5, minor: 1, context: '1M', thinkingOff: false, effort: EFFORT_LEVELS },
+    { family: 'fable',  major: 5,           context: '1M', thinkingOff: false, effort: EFFORT_LEVELS },
+    { family: 'sonnet', major: 5, minor: 6, context: '1M', thinkingOff: false, effort: EFFORT_LEVELS },
+    { family: 'sonnet', major: 5, minor: 5, context: '1M', thinkingOff: false, effort: EFFORT_LEVELS },
+    { family: 'sonnet', major: 5,           context: '1M', thinkingOff: true, effort: EFFORT_LEVELS },
+    { family: 'haiku',  major: 5, minor: 5, context: '1M', thinkingOff: false, effort: EFFORT_LEVELS },
     // Claude 4 generation — {major}-{minor} version IDs.
-    { family: 'opus',   major: 4, minor: 8, context: '1M', thinkingOff: true },
-    { family: 'opus',   major: 4, minor: 7, context: '1M', thinkingOff: true },
-    { family: 'opus',   major: 4, minor: 6, context: '1M', thinkingOff: true },
-    { family: 'opus',   major: 4, minor: 5, context: '200K', thinkingOff: true },
-    { family: 'sonnet', major: 4, minor: 6, context: '1M', thinkingOff: true },
-    { family: 'sonnet', major: 4, minor: 5, context: '200K', thinkingOff: true },
-    { family: 'haiku',  major: 4, minor: 5, context: '200K', thinkingOff: true },
+    { family: 'opus',   major: 4, minor: 8, context: '1M', thinkingOff: true, effort: EFFORT_LEVELS },
+    { family: 'opus',   major: 4, minor: 7, context: '1M', thinkingOff: true, effort: EFFORT_LEVELS },
+    { family: 'opus',   major: 4, minor: 6, context: '1M', thinkingOff: true, effort: ['low', 'medium', 'high', 'max'] },
+    { family: 'opus',   major: 4, minor: 5, context: '200K', thinkingOff: true, effort: ['low', 'medium', 'high'] },
+    { family: 'sonnet', major: 4, minor: 6, context: '1M', thinkingOff: true, effort: ['low', 'medium', 'high', 'max'] },
+    { family: 'sonnet', major: 4, minor: 5, context: '200K', thinkingOff: true, effort: [] },
+    { family: 'haiku',  major: 4, minor: 5, context: '200K', thinkingOff: true, effort: [] },
   ];
 
   /**
@@ -4004,13 +4020,12 @@ export class ClaudeCodeService {
   /**
    * The effort level to send for a selected model, or null to send none.
    *
-   * The requested level is the user's; what a model accepts is the SDK's to
-   * report. A selection can name an alias row (`opus[1m]`) or a concrete
-   * version the alias resolves to, and only one of those rows carries the
-   * capability fields — so look for either before concluding a model takes no
-   * effort. With no cached row at all the request is passed through unclamped
-   * and the CLI downgrades it if need be; suppressing effort because the list
-   * has not loaded would silently ignore the user's choice on the first turn.
+   * The requested level is the user's; what a model accepts is on its row. A
+   * selection can name an alias (`opus[1m]`) or a concrete version, so look
+   * for either before concluding a model takes no effort. With no cached row
+   * at all the request is passed through unclamped and the CLI downgrades it
+   * if need be; suppressing effort because the list has not loaded would
+   * silently ignore the user's choice on the first turn.
    */
   private async resolveEffortForModel(selectedModel: string, requested: EffortLevel): Promise<EffortLevel | null> {
     return resolveEffortForSelection(requested, selectedModel, this.cachedModels);
@@ -4020,10 +4035,10 @@ export class ClaudeCodeService {
    * Project an SDK model row onto the app's own {@link ModelInfo}.
    *
    * The SDK reports more than identity — capability flags travel on the same
-   * row — and the effort picker is driven entirely by `supportedEffortLevels`
-   * rather than by anything hardcoded here, so those fields have to survive
-   * the hop. Shared by every `supportedModels()` call site so a newly
-   * surfaced field only has to be added once.
+   * row — and the effort picker is driven entirely by `supportedEffortLevels`,
+   * so those fields have to survive the hop. Shared by every
+   * `supportedModels()` call site so a newly surfaced field only has to be
+   * added once.
    */
   private static toModelInfo(m: SDKModelRow): ModelInfo {
     return {
@@ -4075,8 +4090,8 @@ export class ClaudeCodeService {
       const catalogEntry = catalogByAlias.get(alias);
       if (catalogEntry) {
         merged.push({
-          supportsThinkingOff: catalogEntry.thinkingOff,
           ...sdk,
+          ...catalogCapabilities(catalogEntry, sdk),
           displayName: formatModelDisplayName({
             family: catalogEntry.family,
             major: catalogEntry.major,
@@ -4141,8 +4156,8 @@ export class ClaudeCodeService {
       const parsed = parseModelId(alias);
       const entry = catalogByAlias.get(alias);
       merged.push({
-        ...(entry && { supportsThinkingOff: entry.thinkingOff }),
         ...capabilitiesOf(sdk),
+        ...catalogCapabilities(entry, sdk),
         value: sdk.resolvedModel,
         displayName: parsed ? formatModelDisplayName(parsed) : sdk.resolvedModel,
         description: entry
@@ -4164,7 +4179,7 @@ export class ClaudeCodeService {
           minor: entry.minor ?? null,
         }),
         description: `${entry.context} context`,
-        supportsThinkingOff: entry.thinkingOff,
+        ...catalogCapabilities(entry),
       });
     }
 

@@ -76,14 +76,15 @@ export interface ModelInfo {
   description?: string;
   /**
    * Whether this model accepts a reasoning-effort level at all. Reported by
-   * the SDK; absent on rows the SDK did not describe (catalog-supplied
-   * versions), which @shared/effort treats as "unknown", not "no".
+   * the SDK, or by the main process's model catalog for the versions it leaves
+   * out; absent on a version neither knows, which @shared/effort treats as
+   * "unknown", not "no".
    */
   supportsEffort?: boolean;
   /**
-   * The effort levels this model accepts, as reported by the SDK. The set is
-   * genuinely per-model — `xhigh` arrived with Opus 4.7, and Haiku 4.5
-   * reports no effort support at all — so this is never hardcoded here.
+   * The effort levels this model accepts, from the same source. The set is
+   * genuinely per-model: `xhigh` arrived with Opus 4.7, and Haiku 4.5 takes no
+   * effort at all.
    */
   supportedEffortLevels?: EffortLevel[];
   /**

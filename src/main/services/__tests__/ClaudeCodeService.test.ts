@@ -3259,17 +3259,32 @@ describe('ClaudeCodeService', () => {
       expect(alias?.supportedEffortLevels).toEqual(['low', 'medium', 'high', 'xhigh', 'max']);
     });
 
-    it('leaves capability fields absent on catalog-supplied rows', () => {
-      // The catalog knows versions, not capabilities. Inventing a value here
-      // would be indistinguishable from the SDK having reported one.
+    // The SDK describes only the version each alias resolves to. Without the
+    // catalog's levels, pinning an older one hid the effort picker.
+    it('gives the versions only the catalog knows their effort levels', () => {
+      const result = ClaudeCodeService.mergeWithKnownModels(
+        ['opus', 'sonnet'].map((value) => ({ value, displayName: value, description: '' })),
+      );
+      const row = (value: string) => result.find(m => m.value === value);
+
+      expect(row('claude-opus-5-5')).toMatchObject({
+        supportsEffort: true, supportedEffortLevels: ['low', 'medium', 'high', 'xhigh', 'max'],
+      });
+      expect(row('claude-opus-4-6')?.supportedEffortLevels).toEqual(['low', 'medium', 'high', 'max']);
+      expect(row('claude-sonnet-4-5')).toMatchObject({ supportsEffort: false, supportedEffortLevels: [] });
+    });
+
+    it.each([
+      ['on its own row', { value: 'claude-opus-5-5' }],
+      ['on the alias resolving to it', { value: 'opus', resolvedModel: 'claude-opus-5-5' }],
+    ])("takes the SDK's word over the catalog's on effort, %s", (_, ids) => {
       const result = ClaudeCodeService.mergeWithKnownModels([
-        { value: 'opus', resolvedModel: 'claude-opus-5-5', displayName: 'Opus', description: '' },
+        { ...ids, displayName: 'Opus', description: '', supportsEffort: false },
       ]);
 
-      const fromCatalog = result.find(m => m.value === 'claude-opus-4-8');
-      expect(fromCatalog).toBeDefined();
-      expect(fromCatalog!.supportsEffort).toBeUndefined();
-      expect(fromCatalog!.supportedEffortLevels).toBeUndefined();
+      const row = result.find(m => m.value === 'claude-opus-5-5');
+      expect(row?.supportsEffort).toBe(false);
+      expect(row?.supportedEffortLevels).toBeUndefined();
     });
 
     // Pinning the version an alias resolves to is the same model: without the

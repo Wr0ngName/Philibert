@@ -676,8 +676,7 @@ onUnmounted(() => {
           </button>
 
           <!-- Reasoning effort, as a submenu rather than five rows inline. The
-               levels come from the SDK per model (supportedEffortLevels), never
-               hardcoded, so the row is absent for a model that takes none. -->
+               levels come from the model's row (supportedEffortLevels), so the row is absent for a model that takes none. -->
           <div
             v-if="availableEffortLevels.length > 0"
             class="relative"

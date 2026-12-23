@@ -1,11 +1,10 @@
 /**
  * Reasoning-effort levels, and the rules for picking one for a given model.
  *
- * Which levels a model accepts is deliberately not knowledge this app holds.
- * The SDK reports it per model on `ModelInfo.supportedEffortLevels`, and the
- * set really does differ: `xhigh` arrived with Opus 4.7, and the Haiku row the
- * CLI returns carries no effort support at all. Everything here derives from
- * what the SDK said, and falls back only where it said nothing.
+ * Which levels a model accepts travels on its row, `supportedEffortLevels`,
+ * and the set really does differ: `xhigh` arrived with Opus 4.7, and Haiku 4.5
+ * takes no effort at all. The SDK reports it for the version each alias
+ * resolves to; the main process's model catalog fills in the older ones.
  *
  * Two shapes of consumer, with different reach:
  *
@@ -85,8 +84,8 @@ export function effortLevelsFor(model: ModelInfo | undefined | null): EffortLeve
   if (model.supportedEffortLevels) return canonical(model.supportedEffortLevels);
 
   // No list. `supportsEffort: false` is a definite no; `true` without a list
-  // means fall back to the baseline; absent means the SDK never described
-  // this row (a catalog-supplied version), which is unknown, not no.
+  // means fall back to the baseline; absent means nothing described
+  // this row (a version neither the SDK nor the catalog knows): unknown, not no.
   if (model.supportsEffort === false) return [];
   if (model.supportsEffort === true) return [...BASELINE_EFFORT_LEVELS];
   return [];
@@ -145,7 +144,7 @@ export function findModelRow(
  *   - The model reported which levels it takes → the request, clamped to them.
  *   - The model reported that it takes none → null, so no effort is sent.
  *   - Nothing is known about the model (no selection, no row for it, or a row
- *     the SDK never described) → the request, unclamped. The CLI downgrades
+ *     nothing described) → the request, unclamped. The CLI downgrades
  *     an unsupported level itself, whereas suppressing effort here would
  *     silently discard the user's choice because a list had not loaded yet.
  */
