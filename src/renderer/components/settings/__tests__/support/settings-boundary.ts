@@ -49,6 +49,7 @@ function defaults(): Api {
     sandbox: {
       windowsStatus: vi.fn().mockResolvedValue({ installed: false, policyLocked: false, reasons: [] }),
       installWindows: vi.fn(),
+      foldersKeptReadOnly: vi.fn().mockResolvedValue([]),
     },
     auth: {
       getStatus: vi.fn().mockResolvedValue(SIGNED_OUT),

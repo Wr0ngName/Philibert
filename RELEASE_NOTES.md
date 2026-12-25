@@ -23,3 +23,4 @@ a line break inside a bullet as one.
 - **Changed:** Claude Code is now 2.1.356; it may ask permission for more shell commands than before.
 - **Fixed:** the Extended Thinking switch is locked on models that always think, instead of doing nothing.
 - **Fixed:** the model menu's submenus are no longer cut off in a small window.
+- **Fixed:** settings now say when commands can't write to a listed folder because Claude Code protects it.

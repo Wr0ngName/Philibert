@@ -89,6 +89,27 @@ describe("a project's own sandbox sites and folders", () => {
     expect(api.config!.set).not.toHaveBeenCalled();
   });
 
+  it('says which listed folders commands still cannot write to, and saves them all the same', async () => {
+    api.sandbox!.foldersKeptReadOnly = vi.fn(async (folders: string[]) => folders.filter((f) => f.startsWith('~/.claude/projects')));
+    (window as unknown as { electron: Record<string, unknown> }).electron.sandbox = api.sandbox;
+    const panel = await openProject();
+    const note = () => panel.find('[data-testid="folders-kept-read-only"]');
+    expect(note().exists()).toBe(false);
+
+    await type(panel, 'project-sandbox-write', '~/.cache\n~/.claude/projects/a/memory');
+
+    expect(note().text()).toContain('~/.claude/projects/a/memory');
+    expect(note().text()).not.toContain('~/.cache');
+    expect(api.config!.set).toHaveBeenLastCalledWith(expect.objectContaining({
+      projectSandboxes: expect.objectContaining({
+        [PROJECT]: { allowedDomains: ['a.example'], allowWrite: ['~/.cache', '~/.claude/projects/a/memory'] },
+      }),
+    }));
+
+    await type(panel, 'project-sandbox-write', '~/.cache');
+    expect(note().exists()).toBe(false);
+  });
+
   it('forgets the project once both its lists are emptied', async () => {
     const panel = await openProject();
 

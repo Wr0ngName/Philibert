@@ -2656,6 +2656,8 @@ export const IPC_CHANNELS = {
   SANDBOX_WINDOWS_STATUS: 'sandbox:windows-status',
   /** Set the Windows sandbox up (`claude sandbox install`, one administrator prompt) */
   SANDBOX_WINDOWS_INSTALL: 'sandbox:windows-install',
+  /** Which listed folders sandboxed commands still cannot write to (Claude Code's own) */
+  SANDBOX_FOLDERS_KEPT_READ_ONLY: 'sandbox:folders-kept-read-only',
   /** Configuration changed event */
   CONFIG_CHANGED: 'config:changed',
 

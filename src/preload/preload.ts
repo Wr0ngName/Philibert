@@ -521,6 +521,8 @@ const electronAPI: ElectronAPI = {
     windowsStatus: () => ipcRenderer.invoke(IPC_CHANNELS.SANDBOX_WINDOWS_STATUS),
 
     installWindows: () => ipcRenderer.invoke(IPC_CHANNELS.SANDBOX_WINDOWS_INSTALL),
+
+    foldersKeptReadOnly: (folders: string[]) => ipcRenderer.invoke(IPC_CHANNELS.SANDBOX_FOLDERS_KEPT_READ_ONLY, folders),
   },
 
   // Auth operations
